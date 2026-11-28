@@ -2,8 +2,16 @@
 .env*
 !.env.example
 node_modules/
+data/
+
+# Trail and its code map: local only, never commit (only the private home repo keeps trail files).
+# No trailing slash on .trail: it is a symlink into home, and "dir/" patterns do not match symlinks.
 .trail
+.trail.bak
 graft/
 .ignore
+.claude/settings.json
 .claude/settings.local.json
-data/
+.claude/helpers/trail-*
+.claude/helpers/graft-*
+.claude/skills/trail/
