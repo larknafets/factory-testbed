@@ -79,3 +79,15 @@ test('GET / has a task list and a form that posts to the API', async (t) => {
   assert.match(html, /<form id="form">/);
   assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST'/);
 });
+
+test('POST /api/tasks rejects an object title', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, { title: { a: 1 } });
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks rejects a numeric title', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, { title: 5 });
+  assert.strictEqual(res.status, 400);
+});
