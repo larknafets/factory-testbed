@@ -25,7 +25,10 @@ function createServer(dataFile) {
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
       let title;
-      try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
+      try {
+        const t = JSON.parse(raw).title;
+        title = typeof t === 'string' ? t.trim() : '';
+      } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
       const tasks = readTasks();
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
