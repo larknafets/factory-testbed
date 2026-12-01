@@ -76,6 +76,11 @@ test('POST /api/tasks with a non-string title answers 400', async (t) => {
   assert.strictEqual((await post(base, JSON.stringify({ title: { a: 1 } }))).status, 400);
 });
 
+test('POST /api/tasks with a numeric title answers 400', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await post(base, JSON.stringify({ title: 5 }))).status, 400);
+});
+
 test('POST /api/tasks with invalid JSON answers 400', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await post(base, '{nope')).status, 400);

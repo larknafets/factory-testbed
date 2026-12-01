@@ -26,8 +26,8 @@ function createServer(dataFile) {
     req.on('end', () => {
       let title;
       try {
-        const t = JSON.parse(raw).title;
-        title = typeof t === 'string' ? t.trim() : '';
+        const rawTitle = JSON.parse(raw).title;
+        title = typeof rawTitle === 'string' ? rawTitle.trim() : '';
       } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
       const tasks = readTasks();
