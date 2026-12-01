@@ -93,3 +93,11 @@ test('the page has the list and the add form wired to the API', async (t) => {
   assert.match(html, /<form id="form">/);
   assert.match(html, /fetch\('\/api\/tasks'/);
 });
+
+test('POST /api/tasks rejects empty and whitespace-only titles and stores nothing', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['', ' ', '   \t']) {
+    assert.strictEqual((await post(base, JSON.stringify({ title }))).status, 400);
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
