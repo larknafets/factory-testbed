@@ -85,3 +85,11 @@ test('GET / page has a task list and an add form', async (t) => {
   assert.match(html, /<ul id="list">/);
   assert.match(html, /<form id="form">/);
 });
+
+test('POST /api/tasks rejects a title that is not a string', async (t) => {
+  const { base } = await start(t);
+  for (const title of [123, ['a'], {}]) {
+    assert.strictEqual((await post(base, JSON.stringify({ title }))).status, 400);
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
