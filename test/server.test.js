@@ -47,3 +47,49 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+async function post(base, body) {
+  return fetch(`${base}/api/tasks`, { method: 'POST', body });
+}
+
+test('POST /api/tasks rejects a missing title', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await post(base, '{}')).status, 400);
+});
+
+test('POST /api/tasks rejects a non-string title', async (t) => {
+  const { base } = await start(t);
+  for (const title of [123, true, ['x'], { a: 1 }, null]) {
+    assert.strictEqual((await post(base, JSON.stringify({ title }))).status, 400);
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
+test('POST /api/tasks rejects invalid JSON and non-object bodies', async (t) => {
+  const { base } = await start(t);
+  for (const body of ['not json', 'null', '[]', '']) {
+    assert.strictEqual((await post(base, body)).status, 400);
+  }
+});
+
+test('POST /api/tasks answers 201 with id and title', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({ title: ' Buy milk ' }));
+  assert.strictEqual(res.status, 201);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
+});
+
+test('GET /api/tasks lists tasks in insertion order', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['b', 'a', 'c']) await post(base, JSON.stringify({ title }));
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['b', 'a', 'c']);
+});
+
+test('the page has the list and the add form wired to the API', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<ul id="list">/);
+  assert.match(html, /<form id="form">/);
+  assert.match(html, /fetch\('\/api\/tasks'/);
+});
