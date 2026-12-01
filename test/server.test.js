@@ -66,6 +66,12 @@ test('POST /api/tasks rejects a missing title', async (t) => {
   assert.strictEqual((await post(base, JSON.stringify({}))).status, 400);
 });
 
+test('POST /api/tasks rejects a blank title', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await post(base, JSON.stringify({ title: '   ' }))).status, 400);
+  assert.strictEqual((await post(base, JSON.stringify({ title: '' }))).status, 400);
+});
+
 test('POST /api/tasks rejects a non-string title', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await post(base, JSON.stringify({ title: { a: 1 } }))).status, 400);
