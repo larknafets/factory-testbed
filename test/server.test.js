@@ -13,6 +13,14 @@ async function start(t) {
   return { base: `http://127.0.0.1:${server.address().port}` };
 }
 
+async function postTask(base, body) {
+  return fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
 test('GET /health answers ok', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/health`);
@@ -48,33 +56,29 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
 
-async function add(base, body) {
-  return fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-}
-
 test('POST /api/tasks answers 201 with id and title', async (t) => {
   const { base } = await start(t);
-  const res = await add(base, { title: 'Buy milk' });
+  const res = await postTask(base, { title: 'Buy milk' });
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
 });
 
 test('POST /api/tasks rejects a missing title', async (t) => {
   const { base } = await start(t);
-  assert.strictEqual((await add(base, {})).status, 400);
+  assert.strictEqual((await postTask(base, {})).status, 400);
 });
 
 test('POST /api/tasks gives unique incrementing ids', async (t) => {
   const { base } = await start(t);
-  const a = await (await add(base, { title: 'a' })).json();
-  const b = await (await add(base, { title: 'b' })).json();
+  const a = await (await postTask(base, { title: 'a' })).json();
+  const b = await (await postTask(base, { title: 'b' })).json();
   assert.ok(Number.isInteger(a.id) && Number.isInteger(b.id));
   assert.ok(b.id > a.id);
 });
 
 test('GET /api/tasks lists tasks in the order they were added', async (t) => {
   const { base } = await start(t);
-  for (const title of ['first', 'second', 'third']) await add(base, { title });
+  for (const title of ['first', 'second', 'third']) await postTask(base, { title });
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual((await res.json()).map((x) => x.title), ['first', 'second', 'third']);
@@ -86,4 +90,10 @@ test('GET / has a task list and an add form wired to the API', async (t) => {
   assert.match(html, /<ul id="list">/);
   assert.match(html, /<form id="form">/);
   assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST'/);
+});
+
+test('POST /api/tasks rejects a title that is not a string', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await postTask(base, { title: 123 })).status, 400);
+  assert.strictEqual((await postTask(base, { title: ['a'] })).status, 400);
 });
