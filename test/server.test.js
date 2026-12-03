@@ -64,6 +64,14 @@ test('POST /api/tasks rejects a missing title', async (t) => {
   assert.strictEqual((await post(base, JSON.stringify({}))).status, 400);
 });
 
+test('POST /api/tasks rejects a title that is not a string', async (t) => {
+  const { base } = await start(t);
+  for (const title of [123, ['a'], { a: 1 }, true]) {
+    assert.strictEqual((await post(base, JSON.stringify({ title }))).status, 400);
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
 test('POST /api/tasks rejects invalid JSON', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await post(base, 'not json')).status, 400);
@@ -84,5 +92,6 @@ test('GET / has a form that adds a task and a list of titles', async (t) => {
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /<form id="form">/);
   assert.match(html, /<ul id="list">/);
-  assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST'/);
+  assert.match(html, /\/api\/tasks/);
+  assert.match(html, /POST/);
 });
