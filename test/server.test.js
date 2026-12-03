@@ -65,6 +65,14 @@ test('POST /api/tasks rejects a missing title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+test('POST /api/tasks rejects a title that is not a string', async (t) => {
+  const { base } = await start(t);
+  for (const title of [5, {}, ['a']]) {
+    assert.strictEqual((await post(base, JSON.stringify({ title }))).status, 400);
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
 test('POST /api/tasks rejects malformed JSON', async (t) => {
   const { base } = await start(t);
   const res = await post(base, '{not json');
