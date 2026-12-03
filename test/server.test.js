@@ -13,6 +13,10 @@ async function start(t) {
   return { base: `http://127.0.0.1:${server.address().port}` };
 }
 
+function post(base, body) {
+  return fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+}
+
 test('GET /health answers ok', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/health`);
@@ -48,10 +52,6 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
 
-function post(base, body) {
-  return fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-}
-
 test('POST /api/tasks answers 201 with id and title', async (t) => {
   const { base } = await start(t);
   const res = await post(base, JSON.stringify({ title: 'Buy milk' }));
@@ -67,6 +67,14 @@ test('POST /api/tasks answers 400 for a missing title', async (t) => {
 test('POST /api/tasks answers 400 for a whitespace-only title', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await post(base, JSON.stringify({ title: ' \t ' }))).status, 400);
+});
+
+test('POST /api/tasks answers 400 for a non-string title and stores nothing', async (t) => {
+  const { base } = await start(t);
+  for (const title of [123, {}, ['a'], null]) {
+    assert.strictEqual((await post(base, JSON.stringify({ title }))).status, 400);
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
 });
 
 test('POST /api/tasks answers 400 for invalid JSON', async (t) => {
@@ -85,8 +93,8 @@ test('GET /api/tasks lists tasks in the order they were added', async (t) => {
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
   const list = await res.json();
-  assert.deepStrictEqual(list.map((x) => x.title), ['first', 'second', 'third']);
-  assert.deepStrictEqual(list.map((x) => x.id), [1, 2, 3]);
+  assert.deepStrictEqual(list.map((task) => task.title), ['first', 'second', 'third']);
+  assert.deepStrictEqual(list.map((task) => task.id), [1, 2, 3]);
 });
 
 test('GET / has a task list and a form that adds a task', async (t) => {
