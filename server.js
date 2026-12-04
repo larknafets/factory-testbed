@@ -19,10 +19,6 @@ function createServer(dataFile) {
     return { nextId: Math.max(stored, maxId + 1), tasks };
   }
 
-  function readTasks() {
-    return readStore().tasks;
-  }
-
   function writeStore(store) {
     fs.mkdirSync(path.dirname(dataFile), { recursive: true });
     fs.writeFileSync(dataFile, JSON.stringify(store, null, 2));
@@ -47,16 +43,13 @@ function createServer(dataFile) {
     if (value !== null && value !== 'true' && value !== 'false') {
       return send(res, 400, { error: 'done must be true or false' });
     }
-    const tasks = readTasks();
+    const tasks = readStore().tasks;
     send(res, 200, value === null ? tasks : tasks.filter((t) => t.done === (value === 'true')));
   }
 
   function handleAddTask(req, res) {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
-      let title;
-      try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
+    readBody(req, (body) => {
+      const title = String((body && body.title) || '').trim();
       if (!title) return send(res, 400, { error: 'title required' });
       const store = readStore();
       const task = { id: store.nextId, title, done: false };
