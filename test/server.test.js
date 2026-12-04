@@ -170,6 +170,11 @@ test('GET /api/tasks answers 400 for another done value', async (t) => {
   assert.strictEqual((await fetch(`${base}/api/tasks?done=maybe`)).status, 400);
 });
 
+test('GET /api/tasks answers 400 for an empty done value', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await fetch(`${base}/api/tasks?done=`)).status, 400);
+});
+
 test('GET / has the toggle, delete and filter controls', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
