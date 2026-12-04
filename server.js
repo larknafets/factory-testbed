@@ -8,16 +8,24 @@ function send(res, status, body) {
 }
 
 function createServer(dataFile) {
-  function readTasks() {
+  // File format: { nextId, tasks }. The old format was a bare array of tasks.
+  function readStore() {
     let data;
-    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
-    if (!Array.isArray(data)) return [];
-    return data.map((t) => ({ id: t.id, title: t.title, done: t.done === true }));
+    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return { nextId: 1, tasks: [] }; }
+    const raw = Array.isArray(data) ? data : Array.isArray(data && data.tasks) ? data.tasks : [];
+    const tasks = raw.map((t) => ({ id: t.id, title: t.title, done: t.done === true }));
+    const maxId = tasks.reduce((m, t) => Math.max(m, t.id), 0);
+    const stored = Array.isArray(data) ? 0 : Number(data && data.nextId) || 0;
+    return { nextId: Math.max(stored, maxId + 1), tasks };
   }
 
-  function writeTasks(tasks) {
+  function readTasks() {
+    return readStore().tasks;
+  }
+
+  function writeStore(store) {
     fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-    fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+    fs.writeFileSync(dataFile, JSON.stringify(store, null, 2));
   }
 
   function readBody(req, cb) {
@@ -45,24 +53,34 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title, done: false };
-      tasks.push(task);
-      writeTasks(tasks);
+      const store = readStore();
+      const task = { id: store.nextId, title, done: false };
+      store.tasks.push(task);
+      store.nextId += 1;
+      writeStore(store);
       send(res, 201, task);
     });
   }
 
   function handleSetTaskDone(req, res, id) {
     readBody(req, (body) => {
-      const tasks = readTasks();
-      const task = tasks.find((t) => t.id === id);
+      const store = readStore();
+      const task = store.tasks.find((t) => t.id === id);
       if (!task) return send(res, 404, { error: 'not found' });
       if (!body || typeof body.done !== 'boolean') return send(res, 400, { error: 'done must be a boolean' });
       task.done = body.done;
-      writeTasks(tasks);
+      writeStore(store);
       send(res, 200, task);
     });
+  }
+
+  function handleDeleteTask(req, res, id) {
+    const store = readStore();
+    if (!store.tasks.some((t) => t.id === id)) return send(res, 404, { error: 'not found' });
+    store.tasks = store.tasks.filter((t) => t.id !== id);
+    writeStore(store);
+    res.writeHead(204);
+    res.end();
   }
 
   function handleIndex(req, res) {
@@ -76,6 +94,7 @@ function createServer(dataFile) {
     if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
     const m = /^\/api\/tasks\/(\d+)$/.exec(req.url);
     if (m && req.method === 'PATCH') return handleSetTaskDone(req, res, Number(m[1]));
+    if (m && req.method === 'DELETE') return handleDeleteTask(req, res, Number(m[1]));
     if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });

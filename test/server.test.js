@@ -98,3 +98,66 @@ test('the done flag survives a restart', async (t) => {
   const list = await (await fetch(`http://127.0.0.1:${s2.address().port}/api/tasks`)).json();
   assert.deepStrictEqual(list, [{ id: task.id, title: 'A', done: true }]);
 });
+
+function del(base, id) {
+  return fetch(`${base}/api/tasks/${id}`, { method: 'DELETE' });
+}
+
+async function restart(t, dataFile) {
+  const s = createServer(dataFile);
+  await new Promise((r) => s.listen(0, r));
+  t.after(() => s.close());
+  return { server: s, base: `http://127.0.0.1:${s.address().port}` };
+}
+
+test('DELETE /api/tasks/<id> answers 204 and removes the task', async (t) => {
+  const { base } = await start(t);
+  const a = await addTask(base, 'A');
+  assert.strictEqual((await del(base, a.id)).status, 204);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
+test('DELETE /api/tasks/<id> answers 404 for an unknown id', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await del(base, 99)).status, 404);
+});
+
+test('DELETE keeps the ids of the other tasks', async (t) => {
+  const { base } = await start(t);
+  const a = await addTask(base, 'A');
+  const b = await addTask(base, 'B');
+  const c = await addTask(base, 'C');
+  await del(base, b.id);
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((x) => x.id), [a.id, c.id]);
+});
+
+test('an id of a deleted highest task is not reused', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'A');
+  const b = await addTask(base, 'B');
+  await del(base, b.id);
+  const c = await addTask(base, 'C');
+  assert.ok(c.id > b.id);
+});
+
+test('a deletion and the id rule survive a restart', async (t) => {
+  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  const first = await restart(t, dataFile);
+  const a = await addTask(first.base, 'A');
+  const b = await addTask(first.base, 'B');
+  await del(first.base, b.id);
+  await new Promise((r) => first.server.close(r));
+  const second = await restart(t, dataFile);
+  const list = await (await fetch(`${second.base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((x) => x.id), [a.id]);
+  assert.ok((await addTask(second.base, 'C')).id > b.id);
+});
+
+test('a data file in the old array format still loads', async (t) => {
+  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 4, title: 'Old' }]));
+  const { base } = await restart(t, dataFile);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 4, title: 'Old', done: false }]);
+  assert.strictEqual((await addTask(base, 'New')).id, 5);
+});
