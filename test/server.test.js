@@ -196,3 +196,13 @@ test('GET /api/tasks?done=<other> answers 400', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await fetch(`${base}/api/tasks?done=maybe`)).status, 400);
 });
+
+test('GET / serves the page with the task controls', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  for (const attr of ['data-action', 'data-filter="all"', 'data-filter="open"', 'data-filter="done"']) {
+    assert.ok(html.includes(attr), attr);
+  }
+  assert.match(html, /dataset\.action = 'toggle'/);
+  assert.match(html, /dataset\.action = 'delete'/);
+});

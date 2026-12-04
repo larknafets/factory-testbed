@@ -4,17 +4,44 @@
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
+  <nav id="filter">
+    <button data-filter="all">All</button>
+    <button data-filter="open">Open</button>
+    <button data-filter="done">Done</button>
+  </nav>
   <ul id="list"></ul>
   <script>
+    const params = { all: '', open: '?done=false', done: '?done=true' };
+    let filter = 'all';
     async function load() {
-      const tasks = await (await fetch('/api/tasks')).json();
+      const tasks = await (await fetch('/api/tasks' + params[filter])).json();
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
         const li = document.createElement('li');
-        li.textContent = t.title;
+        const label = document.createElement('span');
+        label.textContent = t.title;
+        if (t.done) label.style.textDecoration = 'line-through';
+        const toggle = document.createElement('button');
+        toggle.dataset.action = 'toggle';
+        toggle.textContent = t.done ? 'Reopen' : 'Done';
+        toggle.addEventListener('click', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'PATCH', body: JSON.stringify({ done: !t.done }) });
+          load();
+        });
+        const remove = document.createElement('button');
+        remove.dataset.action = 'delete';
+        remove.textContent = 'Delete';
+        remove.addEventListener('click', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'DELETE' });
+          load();
+        });
+        li.append(label, ' ', toggle, ' ', remove);
         list.append(li);
       }
+    }
+    for (const b of document.querySelectorAll('[data-filter]')) {
+      b.addEventListener('click', () => { filter = b.dataset.filter; load(); });
     }
     document.getElementById('form').addEventListener('submit', async (e) => {
       e.preventDefault();
