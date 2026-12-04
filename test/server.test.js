@@ -204,3 +204,11 @@ test('GET / serves the page with the task controls', async (t) => {
     assert.ok(html.includes(attr), attr);
   }
 });
+
+test('GET / serves the page with a strikethrough rule for done tasks', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  // The page logic runs client-side, so a string check on the served page
+  // is all an HTTP test can show: the line-through style is tied to t.done.
+  assert.match(html, /if \(t\.done\)[^\n]*line-through/);
+});
