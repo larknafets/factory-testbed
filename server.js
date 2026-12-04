@@ -39,8 +39,9 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res, query) {
-    const filter = query.get('done');
-    if (filter !== null && filter !== 'true' && filter !== 'false') {
+    const values = query.getAll('done');
+    const filter = values.length ? values[0] : null;
+    if (values.length > 1 || (filter !== null && filter !== 'true' && filter !== 'false')) {
       return send(res, 400, { error: 'done must be true or false' });
     }
     let tasks = readStore().tasks;

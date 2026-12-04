@@ -221,3 +221,15 @@ test('the page strikes through done tasks', async (t) => {
   const { base } = await start(t);
   assert.match(await (await fetch(`${base}/`)).text(), /line-through/);
 });
+
+test('PATCH answers 400 when done is missing or null', async (t) => {
+  const { base } = await start(t);
+  const task = await add(base, 'a');
+  assert.strictEqual((await patch(base, task.id, {})).status, 400);
+  assert.strictEqual((await patch(base, task.id, { done: null })).status, 400);
+});
+
+test('GET /api/tasks answers 400 for a repeated done parameter', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await fetch(`${base}/api/tasks?done=true&done=false`)).status, 400);
+});
