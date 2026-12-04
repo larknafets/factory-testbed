@@ -22,21 +22,21 @@
         const label = document.createElement('span');
         label.textContent = t.title;
         if (t.done) label.style.textDecoration = 'line-through';
-        const toggle = document.createElement('button');
-        toggle.dataset.action = 'toggle';
+        const controls = document.createElement('span');
+        controls.innerHTML =
+          '<button data-action="toggle"></button> <button data-action="delete">Delete</button>';
+        const toggle = controls.querySelector('[data-action="toggle"]');
+        const remove = controls.querySelector('[data-action="delete"]');
         toggle.textContent = t.done ? 'Reopen' : 'Done';
         toggle.addEventListener('click', async () => {
           await fetch('/api/tasks/' + t.id, { method: 'PATCH', body: JSON.stringify({ done: !t.done }) });
           load();
         });
-        const remove = document.createElement('button');
-        remove.dataset.action = 'delete';
-        remove.textContent = 'Delete';
         remove.addEventListener('click', async () => {
           await fetch('/api/tasks/' + t.id, { method: 'DELETE' });
           load();
         });
-        li.append(label, ' ', toggle, ' ', remove);
+        li.append(label, ' ', controls);
         list.append(li);
       }
     }
