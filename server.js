@@ -8,8 +8,35 @@ function send(res, status, body) {
 }
 
 function createServer(dataFile) {
-  function readTasks() {
-    try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+  function readStore() {
+    let data;
+    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { data = []; }
+    const list = Array.isArray(data) ? data : Array.isArray(data && data.tasks) ? data.tasks : [];
+    const tasks = list.map((t) => ({ id: t.id, title: t.title, done: t.done === true }));
+    const maxId = tasks.reduce((m, t) => Math.max(m, t.id), 0);
+    const stored = !Array.isArray(data) && data && Number.isInteger(data.nextId) ? data.nextId : 0;
+    return { tasks, nextId: Math.max(stored, maxId + 1) };
+  }
+
+  function writeStore(store) {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    fs.writeFileSync(dataFile, JSON.stringify(store, null, 2));
+  }
+
+  function readBody(req, cb) {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      let body;
+      try { body = JSON.parse(raw); } catch { body = undefined; }
+      cb(body);
+    });
+  }
+
+  function taskIdOf(url) {
+    const m = /^\/api\/tasks\/([^/?]+)$/.exec(url);
+    if (!m) return null;
+    return /^\d+$/.test(m[1]) ? Number(m[1]) : NaN;
   }
 
   function handleHealth(req, res) {
@@ -17,23 +44,49 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res) {
-    send(res, 200, readTasks());
+    const filter = new URL(req.url, 'http://localhost').searchParams.get('done');
+    if (filter !== null && filter !== 'true' && filter !== 'false') {
+      return send(res, 400, { error: 'done must be true or false' });
+    }
+    const { tasks } = readStore();
+    send(res, 200, filter === null ? tasks : tasks.filter((t) => t.done === (filter === 'true')));
   }
 
   function handleAddTask(req, res) {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
-      let title;
-      try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
+    readBody(req, (body) => {
+      const title = String((body && body.title) || '').trim();
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
-      tasks.push(task);
-      fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-      fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+      const store = readStore();
+      const task = { id: store.nextId, title, done: false };
+      store.tasks.push(task);
+      store.nextId += 1;
+      writeStore(store);
       send(res, 201, task);
     });
+  }
+
+  function handleUpdateTask(req, res) {
+    const id = taskIdOf(req.url);
+    readBody(req, (body) => {
+      const store = readStore();
+      const task = store.tasks.find((t) => t.id === id);
+      if (!task) return send(res, 404, { error: 'not found' });
+      if (!body || typeof body.done !== 'boolean') return send(res, 400, { error: 'done must be a boolean' });
+      task.done = body.done;
+      writeStore(store);
+      send(res, 200, task);
+    });
+  }
+
+  function handleDeleteTask(req, res) {
+    const id = taskIdOf(req.url);
+    const store = readStore();
+    const index = store.tasks.findIndex((t) => t.id === id);
+    if (index === -1) return send(res, 404, { error: 'not found' });
+    store.tasks.splice(index, 1);
+    writeStore(store);
+    res.writeHead(204);
+    res.end();
   }
 
   function handleIndex(req, res) {
@@ -42,9 +95,12 @@ function createServer(dataFile) {
   }
 
   return http.createServer((req, res) => {
+    const pathname = req.url.split('?')[0];
     if (req.method === 'GET' && req.url === '/health') return handleHealth(req, res);
-    if (req.method === 'GET' && req.url === '/api/tasks') return handleListTasks(req, res);
+    if (req.method === 'GET' && pathname === '/api/tasks') return handleListTasks(req, res);
     if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
+    if (req.method === 'PATCH' && taskIdOf(req.url) !== null) return handleUpdateTask(req, res);
+    if (req.method === 'DELETE' && taskIdOf(req.url) !== null) return handleDeleteTask(req, res);
     if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });
