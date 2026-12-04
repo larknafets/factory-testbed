@@ -161,3 +161,38 @@ test('a data file in the old array format still loads', async (t) => {
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 4, title: 'Old', done: false }]);
   assert.strictEqual((await addTask(base, 'New')).id, 5);
 });
+
+async function seedFilter(base) {
+  const a = await addTask(base, 'A');
+  await addTask(base, 'B');
+  const c = await addTask(base, 'C');
+  await patch(base, a.id, { done: true });
+  await patch(base, c.id, { done: true });
+  return ['A', 'B', 'C'];
+}
+
+test('GET /api/tasks?done=true lists only done tasks in order', async (t) => {
+  const { base } = await start(t);
+  await seedFilter(base);
+  const list = await (await fetch(`${base}/api/tasks?done=true`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['A', 'C']);
+});
+
+test('GET /api/tasks?done=false lists only open tasks in order', async (t) => {
+  const { base } = await start(t);
+  await seedFilter(base);
+  const list = await (await fetch(`${base}/api/tasks?done=false`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['B']);
+});
+
+test('GET /api/tasks without done lists all tasks', async (t) => {
+  const { base } = await start(t);
+  await seedFilter(base);
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['A', 'B', 'C']);
+});
+
+test('GET /api/tasks?done=<other> answers 400', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await fetch(`${base}/api/tasks?done=maybe`)).status, 400);
+});
