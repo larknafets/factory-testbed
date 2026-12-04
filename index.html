@@ -1,20 +1,46 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Tasks</title></head>
+<head><meta charset="utf-8"><title>Tasks</title>
+  <style>.done { text-decoration: line-through; }</style></head>
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
+  <div id="filters">
+    <button data-filter="all">All</button>
+    <button data-filter="open">Open</button>
+    <button data-filter="done">Done</button>
+  </div>
+  <template id="row">
+    <li><span data-role="title"></span> <button data-action="toggle"></button> <button data-action="delete">Delete</button></li>
+  </template>
   <ul id="list"></ul>
   <script>
+    const params = { all: '', open: '?done=false', done: '?done=true' };
+    let filter = 'all';
     async function load() {
-      const tasks = await (await fetch('/api/tasks')).json();
+      const tasks = await (await fetch('/api/tasks' + params[filter])).json();
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
-        const li = document.createElement('li');
-        li.textContent = t.title;
+        const li = document.getElementById('row').content.firstElementChild.cloneNode(true);
+        const title = li.querySelector('[data-role="title"]');
+        title.textContent = t.title;
+        if (t.done) title.className = 'done';
+        const toggle = li.querySelector('[data-action="toggle"]');
+        toggle.textContent = t.done ? 'Reopen' : 'Done';
+        toggle.addEventListener('click', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'PATCH', body: JSON.stringify({ done: !t.done }) });
+          load();
+        });
+        li.querySelector('[data-action="delete"]').addEventListener('click', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'DELETE' });
+          load();
+        });
         list.append(li);
       }
+    }
+    for (const b of document.querySelectorAll('[data-filter]')) {
+      b.addEventListener('click', () => { filter = b.dataset.filter; load(); });
     }
     document.getElementById('form').addEventListener('submit', async (e) => {
       e.preventDefault();
