@@ -64,6 +64,14 @@ test('POST /api/tasks answers 400 for a missing title', async (t) => {
   assert.strictEqual((await post(base, JSON.stringify({}))).status, 400);
 });
 
+test('POST /api/tasks answers 400 for a non-string title', async (t) => {
+  const { base } = await start(t);
+  for (const title of [123, {}, ['a'], null]) {
+    assert.strictEqual((await post(base, JSON.stringify({ title }))).status, 400);
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
 test('POST /api/tasks answers 400 for invalid JSON', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await post(base, '{not json')).status, 400);
