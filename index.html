@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Tasks</title></head>
+<head><meta charset="utf-8"><title>Tasks</title>
+  <style>li.done { text-decoration: line-through; }</style>
+</head>
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
@@ -23,6 +25,7 @@
       for (const t of tasks) {
         const li = document.createElement('li');
         li.textContent = t.title;
+        if (t.done) li.className = 'done';
         li.insertAdjacentHTML('beforeend', ' <button data-action="toggle"></button>');
         const toggle = li.lastElementChild;
         toggle.textContent = t.done ? 'Reopen' : 'Done';
