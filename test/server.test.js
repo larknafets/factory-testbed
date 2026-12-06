@@ -176,3 +176,18 @@ test('done survives a server restart', async (t) => {
   const { base } = await start(t, first.dataFile);
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 1, title: 'Buy milk', done: true }]);
 });
+
+async function startWithOneDoneTask(t) {
+  const { base } = await start(t);
+  await post(base, 'Buy milk');
+  await post(base, 'Walk dog');
+  await post(base, 'Pay rent');
+  await patch(base, 2, JSON.stringify({ done: true }));
+  return base;
+}
+
+test('GET /api/tasks?done=true lists only the done tasks', async (t) => {
+  const base = await startWithOneDoneTask(t);
+  const list = await (await fetch(`${base}/api/tasks?done=true`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['Walk dog']);
+});
