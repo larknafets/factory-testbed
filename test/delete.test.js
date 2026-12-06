@@ -34,3 +34,13 @@ test("DELETE /api/tasks/<id> answers 404 for an unknown id", async (t) => {
   const res = await fetch(`${base}/api/tasks/99`, { method: "DELETE" });
   assert.strictEqual(res.status, 404);
 });
+
+test('deleting a task leaves the ids of the other tasks unchanged', async (t) => {
+  const { base } = await start(t);
+  await add(base, 'a');
+  await add(base, 'b');
+  await add(base, 'c');
+  await fetch(`${base}/api/tasks/2`, { method: 'DELETE' });
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((x) => x.id), [1, 3]);
+});
