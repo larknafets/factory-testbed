@@ -20,19 +20,35 @@ function runPage(html, base, requests) {
     getElementById: (id) => elements[id],
     createElement: () => ({ textContent: '' }),
   };
+  const pending = new Set();
+  const track = (promise) => {
+    pending.add(promise);
+    promise.finally(() => pending.delete(promise)).catch(() => {});
+    return promise;
+  };
   const fetchFn = (url, opts = {}) => {
     requests.push({ url, ...opts });
-    return fetch(new URL(url, base), opts);
+    return track(fetch(new URL(url, base), opts).then((res) => ({
+      ok: res.ok,
+      status: res.status,
+      json: () => track(res.json()),
+    })));
+  };
+  // Resolves once every request (and body read) the page started has finished.
+  const settle = async () => {
+    while (pending.size) {
+      await Promise.allSettled([...pending]);
+      await new Promise((r) => setImmediate(r));
+    }
   };
   vm.runInNewContext(script, { document, fetch: fetchFn });
   return {
     titles: () => list.children.map((li) => li.textContent),
     input,
+    settle,
     submit: () => listeners.submit({ preventDefault() {} }),
   };
 }
-
-const settle = () => new Promise((r) => setTimeout(r, 100));
 
 test('GET / serves a page with a task list and a form wired to /api/tasks', async (t) => {
   const base = await start(t);
@@ -51,27 +67,47 @@ test('the page lists the titles of all stored tasks', async (t) => {
   await post(base, JSON.stringify({ title: 'Walk dog' }));
   const html = await (await fetch(`${base}/`)).text();
   const page = runPage(html, base, []);
-  await settle();
+  await page.settle();
   assert.deepStrictEqual(page.titles(), ['Buy milk', 'Walk dog']);
 });
 
-test('submitting the form POSTs the title as JSON and lists the new task', async (t) => {
+async function submitTitle(t, title) {
   const base = await start(t);
   const html = await (await fetch(`${base}/`)).text();
   const requests = [];
   const page = runPage(html, base, requests);
-  await settle();
-  assert.deepStrictEqual(page.titles(), []);
-
-  page.input.value = 'Buy milk';
+  await page.settle();
+  page.input.value = title;
   await page.submit();
-  await settle();
+  await page.settle();
+  return { base, page, requests };
+}
 
+test('submitting the form POSTs to /api/tasks', async (t) => {
+  const { requests } = await submitTitle(t, 'Buy milk');
   const sent = requests.find((r) => r.method === 'POST');
   assert.strictEqual(sent.url, '/api/tasks');
+  assert.deepStrictEqual(JSON.parse(sent.body), { title: 'Buy milk' });
+});
+
+test('submitting the form sends a JSON Content-Type header', async (t) => {
+  const { requests } = await submitTitle(t, 'Buy milk');
+  const sent = requests.find((r) => r.method === 'POST');
   assert.strictEqual(sent.headers['Content-Type'], 'application/json');
+});
+
+test('submitting the form lists the new task', async (t) => {
+  const { page } = await submitTitle(t, 'Buy milk');
   assert.deepStrictEqual(page.titles(), ['Buy milk']);
+});
+
+test('submitting the form clears the input', async (t) => {
+  const { page } = await submitTitle(t, 'Buy milk');
   assert.strictEqual(page.input.value, '');
+});
+
+test('submitting the form stores the task', async (t) => {
+  const { base } = await submitTitle(t, 'Buy milk');
   const stored = await (await fetch(`${base}/api/tasks`)).json();
   assert.deepStrictEqual(stored.map((x) => x.title), ['Buy milk']);
 });
