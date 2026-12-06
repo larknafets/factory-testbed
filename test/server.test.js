@@ -121,3 +121,10 @@ test('a data file without done loads as done=false', async (t) => {
   const list = await (await fetch(`${base}/api/tasks`)).json();
   assert.deepStrictEqual(list, [{ id: 1, title: 'Old', done: false }]);
 });
+
+test('GET / page has a toggle action and strikes done tasks through', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /data-action="toggle"/);
+  assert.match(html, /line-through/);
+});

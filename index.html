@@ -12,7 +12,18 @@
       list.innerHTML = '';
       for (const t of tasks) {
         const li = document.createElement('li');
-        li.textContent = t.title;
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = t.done;
+        box.dataset.action = 'toggle';
+        box.addEventListener('change', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'PATCH', body: JSON.stringify({ done: box.checked }) });
+          load();
+        });
+        const label = document.createElement('span');
+        label.textContent = t.title;
+        if (t.done) label.style.textDecoration = 'line-through';
+        li.append(box, label);
         list.append(li);
       }
     }
