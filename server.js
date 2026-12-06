@@ -30,8 +30,9 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res, query) {
-    const done = query.get('done');
-    if (done === null) return send(res, 200, readStore().tasks);
+    const values = query.getAll('done');
+    if (!values.length) return send(res, 200, readStore().tasks);
+    const done = values.length === 1 ? values[0] : null;
     if (done !== 'true' && done !== 'false') return send(res, 400, { error: 'done must be true or false' });
     return send(res, 200, readStore().tasks.filter((t) => t.done === (done === 'true')));
   }
@@ -83,13 +84,13 @@ function createServer(dataFile) {
   return http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
     if (req.method === 'GET' && pathname === '/api/tasks') return handleListTasks(req, res, searchParams);
-    if (req.method === 'GET' && req.url === '/health') return handleHealth(req, res);
-    if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
-    const match = req.method === 'PATCH' && /^\/api\/tasks\/(\d+)$/.exec(req.url);
+    if (req.method === 'GET' && pathname === '/health') return handleHealth(req, res);
+    if (req.method === 'POST' && pathname === '/api/tasks') return handleAddTask(req, res);
+    const match = req.method === 'PATCH' && /^\/api\/tasks\/(\d+)$/.exec(pathname);
     if (match) return handleSetTaskDone(req, res, Number(match[1]));
-    const delMatch = req.method === 'DELETE' && /^\/api\/tasks\/(\d+)$/.exec(req.url);
+    const delMatch = req.method === 'DELETE' && /^\/api\/tasks\/(\d+)$/.exec(pathname);
     if (delMatch) return handleDeleteTask(req, res, Number(delMatch[1]));
-    if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
+    if (req.method === 'GET' && pathname === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });
 }

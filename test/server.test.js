@@ -269,3 +269,18 @@ test('GET / filters through the done parameter of the API', async (t) => {
   assert.ok(page.includes('done=false'));
   assert.ok(page.includes('done=true'));
 });
+
+test('GET /api/tasks?done=true&done=false answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks?done=true&done=false`);
+  assert.strictEqual(res.status, 400);
+});
+
+test('PATCH and DELETE with a query string reach the task', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'a');
+  const patch = await fetch(`${base}/api/tasks/1?x=1`, { method: 'PATCH', body: JSON.stringify({ done: true }) });
+  assert.strictEqual(patch.status, 200);
+  const del = await fetch(`${base}/api/tasks/1?x=1`, { method: 'DELETE' });
+  assert.strictEqual(del.status, 204);
+});
