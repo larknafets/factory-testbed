@@ -44,3 +44,12 @@ test('deleting a task leaves the ids of the other tasks unchanged', async (t) =>
   const list = await (await fetch(`${base}/api/tasks`)).json();
   assert.deepStrictEqual(list.map((x) => x.id), [1, 3]);
 });
+
+test('the id of a deleted highest task is not given to a new task', async (t) => {
+  const { base } = await start(t);
+  await add(base, 'a');
+  await add(base, 'b');
+  await fetch(`${base}/api/tasks/2`, { method: 'DELETE' });
+  const res = await add(base, 'c');
+  assert.strictEqual((await res.json()).id, 3);
+});

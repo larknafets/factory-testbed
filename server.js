@@ -8,15 +8,28 @@ function send(res, status, body) {
 }
 
 function createServer(dataFile) {
+  function readData() {
+    let data;
+    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return { nextId: 1, tasks: [] }; }
+    // Legacy format: a plain array of tasks, the counter is max id + 1.
+    const stored = Array.isArray(data) ? data : data.tasks;
+    const tasks = stored.map((t) => ({ ...t, done: t.done === true }));
+    const maxId = tasks.reduce((m, t) => Math.max(m, t.id), 0);
+    const nextId = Array.isArray(data) ? maxId + 1 : Math.max(data.nextId, maxId + 1);
+    return { nextId, tasks };
+  }
+
+  function writeData(data) {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    fs.writeFileSync(dataFile, JSON.stringify(data, null, 2));
+  }
+
   function readTasks() {
-    let tasks;
-    try { tasks = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
-    return tasks.map((t) => ({ ...t, done: t.done === true }));
+    return readData().tasks;
   }
 
   function writeTasks(tasks) {
-    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-    fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+    writeData({ nextId: readData().nextId, tasks });
   }
 
   function handleToggleTask(req, res, id) {
@@ -58,10 +71,10 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title, done: false };
+      const { nextId, tasks } = readData();
+      const task = { id: nextId, title, done: false };
       tasks.push(task);
-      writeTasks(tasks);
+      writeData({ nextId: nextId + 1, tasks });
       send(res, 201, task);
     });
   }
