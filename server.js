@@ -61,7 +61,11 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res) {
-    send(res, 200, readTasks());
+    const { searchParams } = new URL(req.url, 'http://localhost');
+    const done = searchParams.get('done');
+    const tasks = readTasks();
+    if (done === 'true') return send(res, 200, tasks.filter((t) => t.done));
+    send(res, 200, tasks);
   }
 
   function handleAddTask(req, res) {
