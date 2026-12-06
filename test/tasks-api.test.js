@@ -52,3 +52,11 @@ test('POST /api/tasks with a non-JSON body answers 400', async (t) => {
   const res = await post(base, 'not json');
   assert.strictEqual(res.status, 400);
 });
+
+test('GET /api/tasks lists tasks in the order they were added', async (t) => {
+  const base = await start(t);
+  for (const title of ['first', 'second', 'third']) await post(base, JSON.stringify({ title }));
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual((await res.json()).map((x) => x.title), ['first', 'second', 'third']);
+});
