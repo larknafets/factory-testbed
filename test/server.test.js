@@ -209,3 +209,12 @@ test('GET /api/tasks?done=yes answers 400', async (t) => {
   const res = await fetch(`${base}/api/tasks?done=yes`);
   assert.strictEqual(res.status, 400);
 });
+
+async function getPage(t) {
+  const { base } = await start(t);
+  return (await fetch(`${base}/`)).text();
+}
+
+test('GET / offers a toggle control per task', async (t) => {
+  assert.match(await getPage(t), /data-action="toggle"/);
+});
