@@ -34,3 +34,9 @@ test('POST /api/tasks gives each task a unique id', async (t) => {
   const b = await (await post(base, JSON.stringify({ title: 'B' }))).json();
   assert.notStrictEqual(a.id, b.id);
 });
+
+test('POST /api/tasks without a title field answers 400', async (t) => {
+  const base = await start(t);
+  const res = await post(base, JSON.stringify({ name: 'Buy milk' }));
+  assert.strictEqual(res.status, 400);
+});
