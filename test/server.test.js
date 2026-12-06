@@ -128,3 +128,15 @@ test('GET / page has a toggle action and strikes done tasks through', async (t) 
   assert.match(html, /data-action.{1,4}toggle/);
   assert.match(html, /line-through/);
 });
+
+function del(base, url) {
+  return fetch(`${base}${url}`, { method: 'DELETE' });
+}
+
+test('DELETE /api/tasks/<id> answers 204 and removes the task', async (t) => {
+  const { base } = await start(t);
+  const task = await addTask(base, 'A');
+  const res = await del(base, `/api/tasks/${task.id}`);
+  assert.strictEqual(res.status, 204);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});

@@ -60,6 +60,14 @@ function createServer(dataFile) {
     });
   }
 
+  function handleDeleteTask(req, res, id) {
+    const tasks = readTasks();
+    if (!tasks.some((t) => t.id === id)) return send(res, 404, { error: 'not found' });
+    writeTasks(tasks.filter((t) => t.id !== id));
+    res.writeHead(204);
+    res.end();
+  }
+
   function handleIndex(req, res) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
@@ -72,6 +80,7 @@ function createServer(dataFile) {
     if (req.method === 'GET' && pathname === '/api/tasks') return handleListTasks(req, res);
     if (req.method === 'POST' && pathname === '/api/tasks') return handleAddTask(req, res);
     if (req.method === 'PATCH' && taskRoute) return handleToggleTask(req, res, Number(taskRoute[1]));
+    if (req.method === 'DELETE' && taskRoute) return handleDeleteTask(req, res, Number(taskRoute[1]));
     if (req.method === 'GET' && pathname === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });
