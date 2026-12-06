@@ -5,12 +5,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
 
-async function start(t) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+async function start(t, dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json')) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile, server };
 }
 
 test('GET /health answers ok', async (t) => {
@@ -46,4 +45,79 @@ test('GET / serves the HTML page', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+});
+
+async function addTask(base, title) {
+  return (await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) })).json();
+}
+
+function patch(base, url, body) {
+  return fetch(`${base}${url}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+test('a new task is open: POST answer has done=false', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await addTask(base, 'A')).done, false);
+});
+
+test('GET /api/tasks shows done=false for a new task', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'A');
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.strictEqual(list[0].done, false);
+});
+
+test('PATCH /api/tasks/<id> marks a task done', async (t) => {
+  const { base } = await start(t);
+  const task = await addTask(base, 'A');
+  const res = await patch(base, `/api/tasks/${task.id}`, { done: true });
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), { id: task.id, title: 'A', done: true });
+});
+
+test('PATCH /api/tasks/<id> marks a done task open again', async (t) => {
+  const { base } = await start(t);
+  const task = await addTask(base, 'A');
+  await patch(base, `/api/tasks/${task.id}`, { done: true });
+  const res = await patch(base, `/api/tasks/${task.id}`, { done: false });
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual((await res.json()).done, false);
+});
+
+test('PATCH /api/tasks/<id> ignores a query string', async (t) => {
+  const { base } = await start(t);
+  const task = await addTask(base, 'A');
+  const res = await patch(base, `/api/tasks/${task.id}?x=1`, { done: true });
+  assert.strictEqual(res.status, 200);
+});
+
+test('PATCH an unknown id answers 404', async (t) => {
+  const { base } = await start(t);
+  const res = await patch(base, '/api/tasks/99', { done: true });
+  assert.strictEqual(res.status, 404);
+});
+
+test('PATCH with a non-boolean done answers 400', async (t) => {
+  const { base } = await start(t);
+  const task = await addTask(base, 'A');
+  const res = await patch(base, `/api/tasks/${task.id}`, { done: 'yes' });
+  assert.strictEqual(res.status, 400);
+});
+
+test('done survives a server restart', async (t) => {
+  const first = await start(t);
+  const task = await addTask(first.base, 'A');
+  await patch(first.base, `/api/tasks/${task.id}`, { done: true });
+  first.server.close();
+  const second = await start(t, first.dataFile);
+  const list = await (await fetch(`${second.base}/api/tasks`)).json();
+  assert.strictEqual(list[0].done, true);
+});
+
+test('a data file without done loads as done=false', async (t) => {
+  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 1, title: 'Old' }]));
+  const { base } = await start(t, dataFile);
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list, [{ id: 1, title: 'Old', done: false }]);
 });
