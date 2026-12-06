@@ -53,3 +53,33 @@ test('the id of a deleted highest task is not given to a new task', async (t) =>
   const res = await add(base, 'c');
   assert.strictEqual((await res.json()).id, 3);
 });
+
+test('a deletion survives a restart of the server', async (t) => {
+  const first = await start(t);
+  await add(first.base, 'a');
+  await add(first.base, 'b');
+  await fetch(`${first.base}/api/tasks/1`, { method: 'DELETE' });
+  await first.stop();
+  const second = await start(t, first.dataFile);
+  const list = await (await fetch(`${second.base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((x) => x.id), [2]);
+});
+
+test('a deleted highest id is not reused after a restart', async (t) => {
+  const first = await start(t);
+  await add(first.base, 'a');
+  await add(first.base, 'b');
+  await fetch(`${first.base}/api/tasks/2`, { method: 'DELETE' });
+  await first.stop();
+  const second = await start(t, first.dataFile);
+  const res = await add(second.base, 'c');
+  assert.strictEqual((await res.json()).id, 3);
+});
+
+test('a legacy data file (plain array) continues at max id + 1', async (t) => {
+  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 4, title: 'old', done: false }]));
+  const { base } = await start(t, dataFile);
+  const res = await add(base, 'new');
+  assert.strictEqual((await res.json()).id, 5);
+});
