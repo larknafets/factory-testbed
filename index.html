@@ -23,7 +23,13 @@
         const label = document.createElement('span');
         label.textContent = t.title;
         if (t.done) label.style.textDecoration = 'line-through';
-        li.append(box, label);
+        const del = document.createElement('span');
+        del.innerHTML = '<button data-action="delete">Delete</button>';
+        del.firstChild.addEventListener('click', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'DELETE' });
+          load();
+        });
+        li.append(box, label, del);
         list.append(li);
       }
     }

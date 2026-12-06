@@ -140,3 +140,51 @@ test('DELETE /api/tasks/<id> answers 204 and removes the task', async (t) => {
   assert.strictEqual(res.status, 204);
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
 });
+
+test('DELETE an unknown id answers 404', async (t) => {
+  const { base } = await start(t);
+  const res = await del(base, '/api/tasks/99');
+  assert.strictEqual(res.status, 404);
+});
+
+test('DELETE leaves the ids of the other tasks unchanged', async (t) => {
+  const { base } = await start(t);
+  const a = await addTask(base, 'A');
+  const b = await addTask(base, 'B');
+  await addTask(base, 'C');
+  await del(base, `/api/tasks/${b.id}`);
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.strictEqual(list.length, 2);
+  assert.strictEqual(list[0].id, a.id);
+  assert.strictEqual(list[1].id, 3);
+});
+
+test('an id is not reused after the highest id was deleted', async (t) => {
+  const { base } = await start(t);
+  const a = await addTask(base, 'A');
+  await del(base, `/api/tasks/${a.id}`);
+  const b = await addTask(base, 'B');
+  assert.strictEqual(b.id, a.id + 1);
+});
+
+test('the deletion and the id counter survive a restart', async (t) => {
+  const first = await start(t);
+  const a = await addTask(first.base, 'A');
+  await del(first.base, `/api/tasks/${a.id}`);
+  first.server.close();
+  const second = await start(t, first.dataFile);
+  assert.deepStrictEqual(await (await fetch(`${second.base}/api/tasks`)).json(), []);
+  assert.strictEqual((await addTask(second.base, 'B')).id, a.id + 1);
+});
+
+test('an old array file loads and the next id follows its highest id', async (t) => {
+  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 4, title: 'Old', done: false }]));
+  const { base } = await start(t, dataFile);
+  assert.strictEqual((await addTask(base, 'New')).id, 5);
+});
+
+test('GET / page has a delete action', async (t) => {
+  const { base } = await start(t);
+  assert.match(await (await fetch(`${base}/`)).text(), /data-action="delete"/);
+});
