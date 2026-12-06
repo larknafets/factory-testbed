@@ -46,3 +46,9 @@ test('POST /api/tasks with a blank title answers 400', async (t) => {
   const res = await post(base, JSON.stringify({ title: '   ' }));
   assert.strictEqual(res.status, 400);
 });
+
+test('POST /api/tasks with a non-JSON body answers 400', async (t) => {
+  const base = await start(t);
+  const res = await post(base, 'not json');
+  assert.strictEqual(res.status, 400);
+});
