@@ -218,3 +218,7 @@ async function getPage(t) {
 test('GET / offers a toggle control per task', async (t) => {
   assert.match(await getPage(t), /data-action="toggle"/);
 });
+
+test('GET / offers a delete control per task', async (t) => {
+  assert.match(await getPage(t), /data-action="delete"/);
+});

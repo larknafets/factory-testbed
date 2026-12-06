@@ -20,6 +20,11 @@
           await fetch('/api/tasks/' + t.id, { method: 'PATCH', body: JSON.stringify({ done: !t.done }) });
           load();
         });
+        li.insertAdjacentHTML('beforeend', ' <button data-action="delete">Delete</button>');
+        li.lastElementChild.addEventListener('click', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'DELETE' });
+          load();
+        });
         list.append(li);
       }
     }
