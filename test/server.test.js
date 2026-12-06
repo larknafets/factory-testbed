@@ -188,3 +188,42 @@ test('GET / page has a delete action', async (t) => {
   const { base } = await start(t);
   assert.match(await (await fetch(`${base}/`)).text(), /data-action="delete"/);
 });
+
+async function seedFilter(base) {
+  const a = await addTask(base, 'A');
+  await addTask(base, 'B');
+  const c = await addTask(base, 'C');
+  await patch(base, `/api/tasks/${a.id}`, { done: true });
+  await patch(base, `/api/tasks/${c.id}`, { done: true });
+}
+
+test('GET /api/tasks?done=true lists only finished tasks in insertion order', async (t) => {
+  const { base } = await start(t);
+  await seedFilter(base);
+  const list = await (await fetch(`${base}/api/tasks?done=true`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['A', 'C']);
+});
+
+test('GET /api/tasks?done=false lists only open tasks', async (t) => {
+  const { base } = await start(t);
+  await seedFilter(base);
+  const list = await (await fetch(`${base}/api/tasks?done=false`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['B']);
+});
+
+test('GET /api/tasks without done lists all tasks', async (t) => {
+  const { base } = await start(t);
+  await seedFilter(base);
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['A', 'B', 'C']);
+});
+
+test('GET /api/tasks?done=yes answers 400', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await fetch(`${base}/api/tasks?done=yes`)).status, 400);
+});
+
+test('GET /api/tasks?done= (empty) answers 400', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await fetch(`${base}/api/tasks?done=`)).status, 400);
+});
