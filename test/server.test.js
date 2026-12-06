@@ -122,6 +122,52 @@ test('a deleted task is gone from the list', async (t) => {
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
 });
 
+test('deleting a task keeps the ids of the other tasks', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'A');
+  await post(base, 'B');
+  await del(base, 1);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 2, title: 'B', done: false }]);
+});
+
+test('an id is not reused after the highest id was deleted', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'A');
+  await post(base, 'B');
+  await del(base, 2);
+  const res = await post(base, 'C');
+  assert.strictEqual((await res.json()).id, 3);
+});
+
+test('a deletion survives a server restart', async (t) => {
+  const first = await start(t);
+  await post(first.base, 'A');
+  await del(first.base, 1);
+  await new Promise((r) => first.server.close(r));
+  const { base } = await start(t, first.dataFile);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
+test('an id is not reused after a server restart', async (t) => {
+  const first = await start(t);
+  await post(first.base, 'A');
+  await post(first.base, 'B');
+  await del(first.base, 2);
+  await new Promise((r) => first.server.close(r));
+  const { base } = await start(t, first.dataFile);
+  const res = await post(base, 'C');
+  assert.strictEqual((await res.json()).id, 3);
+});
+
+test('an old array-format data file stays readable and continues its ids', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-'));
+  const dataFile = path.join(dir, 'tasks.json');
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 4, title: 'Old', done: true }]));
+  const { base } = await start(t, dataFile);
+  const res = await post(base, 'New');
+  assert.strictEqual((await res.json()).id, 5);
+});
+
 test('done survives a server restart', async (t) => {
   const first = await start(t);
   await post(first.base, 'Buy milk');

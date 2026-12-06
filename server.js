@@ -8,15 +8,28 @@ function send(res, status, body) {
 }
 
 function createServer(dataFile) {
+  // The data file is {nextId, tasks}; an old file is a bare array of tasks.
+  function readStore() {
+    let data;
+    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { data = []; }
+    const raw = Array.isArray(data) ? data : Array.isArray(data.tasks) ? data.tasks : [];
+    const tasks = raw.map((t) => ({ ...t, done: t.done === true }));
+    const maxId = tasks.reduce((m, t) => Math.max(m, t.id), 0);
+    const stored = Array.isArray(data) ? 0 : Number(data.nextId) || 0;
+    return { nextId: Math.max(stored, maxId + 1), tasks };
+  }
+
+  function writeStore(store) {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    fs.writeFileSync(dataFile, JSON.stringify(store, null, 2));
+  }
+
   function readTasks() {
-    try {
-      return JSON.parse(fs.readFileSync(dataFile, 'utf8')).map((t) => ({ ...t, done: t.done === true }));
-    } catch { return []; }
+    return readStore().tasks;
   }
 
   function writeTasks(tasks) {
-    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-    fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+    writeStore({ nextId: readStore().nextId, tasks });
   }
 
   function handleHealth(req, res) {
@@ -34,10 +47,10 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title, done: false };
+      const { nextId, tasks } = readStore();
+      const task = { id: nextId, title, done: false };
       tasks.push(task);
-      writeTasks(tasks);
+      writeStore({ nextId: nextId + 1, tasks });
       send(res, 201, task);
     });
   }
