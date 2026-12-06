@@ -40,3 +40,9 @@ test('POST /api/tasks without a title field answers 400', async (t) => {
   const res = await post(base, JSON.stringify({ name: 'Buy milk' }));
   assert.strictEqual(res.status, 400);
 });
+
+test('POST /api/tasks with a blank title answers 400', async (t) => {
+  const base = await start(t);
+  const res = await post(base, JSON.stringify({ title: '   ' }));
+  assert.strictEqual(res.status, 400);
+});
