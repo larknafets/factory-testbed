@@ -15,7 +15,8 @@ function createServer(dataFile) {
     const stored = Array.isArray(data) ? data : data.tasks;
     const tasks = stored.map((t) => ({ ...t, done: t.done === true }));
     const maxId = tasks.reduce((m, t) => Math.max(m, t.id), 0);
-    const nextId = Array.isArray(data) ? maxId + 1 : Math.max(data.nextId, maxId + 1);
+    const valid = !Array.isArray(data) && Number.isInteger(data.nextId);
+    const nextId = valid ? Math.max(data.nextId, maxId + 1) : maxId + 1;
     return { nextId, tasks };
   }
 
@@ -32,7 +33,7 @@ function createServer(dataFile) {
     writeData({ nextId: readData().nextId, tasks });
   }
 
-  function handleToggleTask(req, res, id) {
+  function handleUpdateTask(req, res, id) {
     let raw = '';
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
@@ -99,9 +100,9 @@ function createServer(dataFile) {
     if (req.method === 'GET' && pathname === '/api/tasks') return handleListTasks(req, res);
     if (req.method === 'POST' && pathname === '/api/tasks') return handleAddTask(req, res);
     const taskMatch = pathname.match(/^\/api\/tasks\/(\d+)$/);
-    if (req.method === 'PATCH' && taskMatch) return handleToggleTask(req, res, Number(taskMatch[1]));
+    if (req.method === 'PATCH' && taskMatch) return handleUpdateTask(req, res, Number(taskMatch[1]));
     if (req.method === 'DELETE' && taskMatch) return handleDeleteTask(req, res, Number(taskMatch[1]));
-    if (req.method === 'GET' && pathname === '/')return handleIndex(req, res);
+    if (req.method === 'GET' && pathname === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });
 }
