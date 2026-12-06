@@ -227,3 +227,11 @@ test('GET /api/tasks?done= (empty) answers 400', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await fetch(`${base}/api/tasks?done=`)).status, 400);
 });
+
+test('GET / page has the three filter elements and their queries', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  for (const f of ['all', 'open', 'done']) assert.match(html, new RegExp(`data-filter="${f}"`));
+  assert.match(html, /\/api\/tasks\?done=false/);
+  assert.match(html, /\/api\/tasks\?done=true/);
+});
