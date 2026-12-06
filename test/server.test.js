@@ -210,6 +210,19 @@ test('GET /api/tasks?done=yes answers 400', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+async function startWithFile(t, content) {
+  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  fs.writeFileSync(dataFile, content);
+  return start(t, dataFile);
+}
+
+test('GET /api/tasks answers 200 [] when the data file holds null', async (t) => {
+  const { base } = await startWithFile(t, 'null');
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), []);
+});
+
 async function getPage(t) {
   const { base } = await start(t);
   return (await fetch(`${base}/`)).text();

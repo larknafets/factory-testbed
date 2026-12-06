@@ -12,10 +12,11 @@ function createServer(dataFile) {
   function readStore() {
     let data;
     try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { data = []; }
-    const raw = Array.isArray(data) ? data : Array.isArray(data.tasks) ? data.tasks : [];
+    const isStore = Boolean(data) && Array.isArray(data.tasks);
+    const raw = Array.isArray(data) ? data : isStore ? data.tasks : [];
     const tasks = raw.map((t) => ({ ...t, done: t.done === true }));
     const maxId = tasks.reduce((m, t) => Math.max(m, t.id), 0);
-    const stored = Array.isArray(data) ? 0 : Number(data.nextId) || 0;
+    const stored = isStore ? Number(data.nextId) || 0 : 0;
     return { nextId: Math.max(stored, maxId + 1), tasks };
   }
 
