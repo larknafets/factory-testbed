@@ -60,3 +60,21 @@ test('GET /api/tasks?done=1 answers 400', async (t) => {
   const res = await fetch(`${base}/api/tasks?done=1`);
   assert.strictEqual(res.status, 400);
 });
+
+test('GET /api/tasks with an empty done answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks?done=`);
+  assert.strictEqual(res.status, 400);
+});
+
+test('GET /api/tasks with done=TRUE answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks?done=TRUE`);
+  assert.strictEqual(res.status, 400);
+});
+
+test('GET /api/tasks with a repeated done answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks?done=true&done=true`);
+  assert.strictEqual(res.status, 400);
+});
