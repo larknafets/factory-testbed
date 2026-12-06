@@ -25,23 +25,15 @@ function createServer(dataFile) {
     fs.writeFileSync(dataFile, JSON.stringify(store, null, 2));
   }
 
-  function readTasks() {
-    return readStore().tasks;
-  }
-
-  function writeTasks(tasks) {
-    writeStore({ nextId: readStore().nextId, tasks });
-  }
-
   function handleHealth(req, res) {
     send(res, 200, { status: 'ok' });
   }
 
   function handleListTasks(req, res, query) {
     const done = query.get('done');
-    if (done === null) return send(res, 200, readTasks());
+    if (done === null) return send(res, 200, readStore().tasks);
     if (done !== 'true' && done !== 'false') return send(res, 400, { error: 'done must be true or false' });
-    return send(res, 200, readTasks().filter((t) => t.done === (done === 'true')));
+    return send(res, 200, readStore().tasks.filter((t) => t.done === (done === 'true')));
   }
 
   function handleAddTask(req, res) {
@@ -66,19 +58,19 @@ function createServer(dataFile) {
       let done;
       try { done = JSON.parse(raw).done; } catch { return send(res, 400, { error: 'invalid JSON' }); }
       if (typeof done !== 'boolean') return send(res, 400, { error: 'done must be a boolean' });
-      const tasks = readTasks();
-      const task = tasks.find((t) => t.id === id);
+      const store = readStore();
+      const task = store.tasks.find((t) => t.id === id);
       if (!task) return send(res, 404, { error: 'not found' });
       task.done = done;
-      writeTasks(tasks);
+      writeStore(store);
       send(res, 200, task);
     });
   }
 
   function handleDeleteTask(req, res, id) {
-    const tasks = readTasks();
-    if (!tasks.some((t) => t.id === id)) return send(res, 404, { error: 'not found' });
-    writeTasks(tasks.filter((t) => t.id !== id));
+    const store = readStore();
+    if (!store.tasks.some((t) => t.id === id)) return send(res, 404, { error: 'not found' });
+    writeStore({ nextId: store.nextId, tasks: store.tasks.filter((t) => t.id !== id) });
     res.writeHead(204);
     res.end();
   }
