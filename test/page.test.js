@@ -1,26 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const vm = require('node:vm');
-const { createServer } = require('../server');
-
-async function start(t) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
-  const server = createServer(dataFile);
-  await new Promise((r) => server.listen(0, r));
-  t.after(() => server.close());
-  return `http://127.0.0.1:${server.address().port}`;
-}
-
-function post(base, title) {
-  return fetch(`${base}/api/tasks`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title }),
-  });
-}
+const { start, post } = require('./helpers');
 
 // Runs the inline page script against a minimal fake DOM, with fetch
 // resolving relative URLs against the real test server.
@@ -66,8 +47,8 @@ test('GET / serves a page with a task list and a form wired to /api/tasks', asyn
 
 test('the page lists the titles of all stored tasks', async (t) => {
   const base = await start(t);
-  await post(base, 'Buy milk');
-  await post(base, 'Walk dog');
+  await post(base, JSON.stringify({ title: 'Buy milk' }));
+  await post(base, JSON.stringify({ title: 'Walk dog' }));
   const html = await (await fetch(`${base}/`)).text();
   const page = runPage(html, base, []);
   await settle();
