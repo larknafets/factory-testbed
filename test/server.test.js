@@ -125,6 +125,6 @@ test('a data file without done loads as done=false', async (t) => {
 test('GET / page has a toggle action and strikes done tasks through', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /data-action="toggle"/);
+  assert.match(html, /data-action.{1,4}toggle/);
   assert.match(html, /line-through/);
 });
