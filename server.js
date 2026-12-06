@@ -9,16 +9,27 @@ function send(res, status, body) {
 
 function createServer(dataFile) {
   // The file is a plain array or an object { tasks, nextId }; both load.
-  function readTasks() {
+  function readData() {
     let data;
-    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
-    const tasks = Array.isArray(data) ? data : Array.isArray(data && data.tasks) ? data.tasks : [];
-    return tasks.map((t) => ({ ...t, done: t.done === true }));
+    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { data = null; }
+    const raw = Array.isArray(data) ? data : Array.isArray(data && data.tasks) ? data.tasks : [];
+    const tasks = raw.map((t) => ({ ...t, done: t.done === true }));
+    const maxId = tasks.reduce((m, t) => Math.max(m, t.id), 0);
+    const stored = data && !Array.isArray(data) && Number.isInteger(data.nextId) ? data.nextId : 0;
+    return { tasks, nextId: Math.max(stored, maxId + 1) };
+  }
+
+  function readTasks() {
+    return readData().tasks;
+  }
+
+  function writeData(tasks, nextId) {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    fs.writeFileSync(dataFile, JSON.stringify({ tasks, nextId }, null, 2));
   }
 
   function writeTasks(tasks) {
-    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-    fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+    writeData(tasks, readData().nextId);
   }
 
   function handleHealth(req, res) {
@@ -36,10 +47,10 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title, done: false };
+      const { tasks, nextId } = readData();
+      const task = { id: nextId, title, done: false };
       tasks.push(task);
-      writeTasks(tasks);
+      writeData(tasks, nextId + 1);
       send(res, 201, task);
     });
   }
