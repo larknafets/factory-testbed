@@ -62,7 +62,11 @@ function createServer(dataFile) {
 
   function handleListTasks(req, res) {
     const { searchParams } = new URL(req.url, 'http://localhost');
-    const done = searchParams.get('done');
+    const values = searchParams.getAll('done');
+    if (values.length > 1 || (values.length === 1 && values[0] !== 'true' && values[0] !== 'false')) {
+      return send(res, 400, { error: 'done must be true or false' });
+    }
+    const done = values[0];
     const tasks = readTasks();
     if (done === 'true') return send(res, 200, tasks.filter((t) => t.done));
     if (done === 'false') return send(res, 200, tasks.filter((t) => !t.done));

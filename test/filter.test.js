@@ -46,3 +46,17 @@ test('GET /api/tasks?done=false lists only open tasks in insertion order', async
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(await titles(res), ['a', 'c']);
 });
+
+test('GET /api/tasks without done lists all tasks', async (t) => {
+  const { base } = await start(t);
+  await seed(base);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await titles(res), ['a', 'b', 'c', 'd']);
+});
+
+test('GET /api/tasks?done=1 answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks?done=1`);
+  assert.strictEqual(res.status, 400);
+});
