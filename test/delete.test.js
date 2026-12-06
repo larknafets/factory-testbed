@@ -28,3 +28,9 @@ test('DELETE /api/tasks/<id> answers 204', async (t) => {
   const res = await fetch(`${base}/api/tasks/1`, { method: 'DELETE' });
   assert.strictEqual(res.status, 204);
 });
+
+test("DELETE /api/tasks/<id> answers 404 for an unknown id", async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks/99`, { method: "DELETE" });
+  assert.strictEqual(res.status, 404);
+});
