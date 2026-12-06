@@ -35,6 +35,13 @@ function createServer(dataFile) {
     });
   }
 
+  function handleDeleteTask(req, res, id) {
+    const tasks = readTasks();
+    writeTasks(tasks.filter((t) => t.id !== id));
+    res.writeHead(204);
+    res.end();
+  }
+
   function handleHealth(req, res) {
     send(res, 200, { status: 'ok' });
   }
@@ -70,7 +77,8 @@ function createServer(dataFile) {
     if (req.method === 'POST' && pathname === '/api/tasks') return handleAddTask(req, res);
     const taskMatch = pathname.match(/^\/api\/tasks\/(\d+)$/);
     if (req.method === 'PATCH' && taskMatch) return handleToggleTask(req, res, Number(taskMatch[1]));
-    if (req.method === 'GET' && pathname === '/') return handleIndex(req, res);
+    if (req.method === 'DELETE' && taskMatch) return handleDeleteTask(req, res, Number(taskMatch[1]));
+    if (req.method === 'GET' && pathname === '/')return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });
 }
