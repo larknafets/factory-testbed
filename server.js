@@ -65,6 +65,7 @@ function createServer(dataFile) {
     const done = searchParams.get('done');
     const tasks = readTasks();
     if (done === 'true') return send(res, 200, tasks.filter((t) => t.done));
+    if (done === 'false') return send(res, 200, tasks.filter((t) => !t.done));
     send(res, 200, tasks);
   }
 
