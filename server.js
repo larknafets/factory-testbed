@@ -39,6 +39,7 @@ function createServer(dataFile) {
   function handleListTasks(req, res, query) {
     const done = query.get('done');
     if (done === null) return send(res, 200, readTasks());
+    if (done !== 'true' && done !== 'false') return send(res, 400, { error: 'done must be true or false' });
     return send(res, 200, readTasks().filter((t) => t.done === (done === 'true')));
   }
 

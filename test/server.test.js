@@ -191,3 +191,21 @@ test('GET /api/tasks?done=true lists only the done tasks', async (t) => {
   const list = await (await fetch(`${base}/api/tasks?done=true`)).json();
   assert.deepStrictEqual(list.map((x) => x.title), ['Walk dog']);
 });
+
+test('GET /api/tasks?done=false lists only the open tasks in added order', async (t) => {
+  const base = await startWithOneDoneTask(t);
+  const list = await (await fetch(`${base}/api/tasks?done=false`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['Buy milk', 'Pay rent']);
+});
+
+test('GET /api/tasks without done lists all tasks', async (t) => {
+  const base = await startWithOneDoneTask(t);
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['Buy milk', 'Walk dog', 'Pay rent']);
+});
+
+test('GET /api/tasks?done=yes answers 400', async (t) => {
+  const base = await startWithOneDoneTask(t);
+  const res = await fetch(`${base}/api/tasks?done=yes`);
+  assert.strictEqual(res.status, 400);
+});
