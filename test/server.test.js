@@ -222,3 +222,14 @@ test('GET / offers a toggle control per task', async (t) => {
 test('GET / offers a delete control per task', async (t) => {
   assert.match(await getPage(t), /data-action="delete"/);
 });
+
+test('GET / offers the filters all, open and done', async (t) => {
+  const page = await getPage(t);
+  for (const f of ['all', 'open', 'done']) assert.ok(page.includes(`data-filter="${f}"`), f);
+});
+
+test('GET / filters through the done parameter of the API', async (t) => {
+  const page = await getPage(t);
+  assert.ok(page.includes('done=false'));
+  assert.ok(page.includes('done=true'));
+});

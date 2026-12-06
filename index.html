@@ -4,10 +4,20 @@
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
+  <nav>
+    <button data-filter="all">All</button>
+    <button data-filter="open">Open</button>
+    <button data-filter="done">Done</button>
+  </nav>
   <ul id="list"></ul>
   <script>
+    const queries = { all: '', open: '?done=false', done: '?done=true' };
+    let filter = 'all';
+    for (const b of document.querySelectorAll('[data-filter]')) {
+      b.addEventListener('click', () => { filter = b.dataset.filter; load(); });
+    }
     async function load() {
-      const tasks = await (await fetch('/api/tasks')).json();
+      const tasks = await (await fetch('/api/tasks' + queries[filter])).json();
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
