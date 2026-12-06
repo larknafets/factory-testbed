@@ -111,3 +111,9 @@ test('submitting the form stores the task', async (t) => {
   const stored = await (await fetch(`${base}/api/tasks`)).json();
   assert.deepStrictEqual(stored.map((x) => x.title), ['Buy milk']);
 });
+
+test('a rejected submit keeps the input and the list unchanged', async (t) => {
+  const { page } = await submitTitle(t, '   ');
+  assert.strictEqual(page.input.value, '   ');
+  assert.deepStrictEqual(page.titles(), []);
+});
