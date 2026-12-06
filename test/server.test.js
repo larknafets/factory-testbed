@@ -5,12 +5,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
 
-async function start(t) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+async function start(t, dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json')) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile, server };
 }
 
 test('GET /health answers ok', async (t) => {
@@ -46,4 +45,66 @@ test('GET / serves the HTML page', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+});
+
+const post = (base, title) => fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
+const patch = (base, id, body) => fetch(`${base}/api/tasks/${id}`, { method: 'PATCH', body });
+
+test('a new task has done false', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, 'Buy milk');
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk', done: false });
+});
+
+test('PATCH /api/tasks/:id sets done and answers the task', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'Buy milk');
+  const res = await patch(base, 1, JSON.stringify({ done: true }));
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk', done: true });
+});
+
+test('PATCH /api/tasks/:id sets done back to false', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'Buy milk');
+  await patch(base, 1, JSON.stringify({ done: true }));
+  const res = await patch(base, 1, JSON.stringify({ done: false }));
+  assert.strictEqual((await res.json()).done, false);
+});
+
+test('PATCH /api/tasks/:id answers 404 for an unknown id', async (t) => {
+  const { base } = await start(t);
+  const res = await patch(base, 99, JSON.stringify({ done: true }));
+  assert.strictEqual(res.status, 404);
+});
+
+test('PATCH /api/tasks/:id answers 400 for a non-boolean done', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'Buy milk');
+  const res = await patch(base, 1, JSON.stringify({ done: 'yes' }));
+  assert.strictEqual(res.status, 400);
+});
+
+test('PATCH /api/tasks/:id answers 400 for invalid JSON', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'Buy milk');
+  const res = await patch(base, 1, '{nope');
+  assert.strictEqual(res.status, 400);
+});
+
+test('stored tasks without done read as done false', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-'));
+  const dataFile = path.join(dir, 'tasks.json');
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 1, title: 'Old' }]));
+  const { base } = await start(t, dataFile);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 1, title: 'Old', done: false }]);
+});
+
+test('done survives a server restart', async (t) => {
+  const first = await start(t);
+  await post(first.base, 'Buy milk');
+  await patch(first.base, 1, JSON.stringify({ done: true }));
+  await new Promise((r) => first.server.close(r));
+  const { base } = await start(t, first.dataFile);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 1, title: 'Buy milk', done: true }]);
 });
