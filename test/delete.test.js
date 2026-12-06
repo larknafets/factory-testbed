@@ -83,3 +83,12 @@ test('a legacy data file (plain array) continues at max id + 1', async (t) => {
   const res = await add(base, 'new');
   assert.strictEqual((await res.json()).id, 5);
 });
+
+test('POST /api/tasks falls back to max id + 1 when nextId is malformed', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-'));
+  const dataFile = path.join(dir, 'tasks.json');
+  fs.writeFileSync(dataFile, JSON.stringify({ nextId: 'x', tasks: [{ id: 4, title: 'A', done: false }] }));
+  const { base } = await start(t, dataFile);
+  const res = await add(base, 'B');
+  assert.strictEqual((await res.json()).id, 5);
+});
