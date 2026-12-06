@@ -100,6 +100,28 @@ test('stored tasks without done read as done false', async (t) => {
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 1, title: 'Old', done: false }]);
 });
 
+const del = (base, id) => fetch(`${base}/api/tasks/${id}`, { method: 'DELETE' });
+
+test('DELETE /api/tasks/:id answers 204', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'Buy milk');
+  const res = await del(base, 1);
+  assert.strictEqual(res.status, 204);
+});
+
+test('DELETE /api/tasks/:id answers 404 for an unknown id', async (t) => {
+  const { base } = await start(t);
+  const res = await del(base, 99);
+  assert.strictEqual(res.status, 404);
+});
+
+test('a deleted task is gone from the list', async (t) => {
+  const { base } = await start(t);
+  await post(base, 'Buy milk');
+  await del(base, 1);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
 test('done survives a server restart', async (t) => {
   const first = await start(t);
   await post(first.base, 'Buy milk');
