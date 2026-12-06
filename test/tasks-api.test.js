@@ -27,3 +27,10 @@ test('POST /api/tasks answers 201 with the stored id and title', async (t) => {
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
 });
+
+test('POST /api/tasks gives each task a unique id', async (t) => {
+  const base = await start(t);
+  const a = await (await post(base, JSON.stringify({ title: 'A' }))).json();
+  const b = await (await post(base, JSON.stringify({ title: 'B' }))).json();
+  assert.notStrictEqual(a.id, b.id);
+});
