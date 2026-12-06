@@ -223,6 +223,25 @@ test('GET /api/tasks answers 200 [] when the data file holds null', async (t) =>
   assert.deepStrictEqual(await res.json(), []);
 });
 
+test('POST /api/tasks works when the data file holds null', async (t) => {
+  const { base } = await startWithFile(t, 'null');
+  const res = await post(base, 'Buy milk');
+  assert.strictEqual(res.status, 201);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk', done: false });
+});
+
+test('GET /api/tasks?done= (empty) answers 400', async (t) => {
+  const base = await startWithOneDoneTask(t);
+  const res = await fetch(`${base}/api/tasks?done=`);
+  assert.strictEqual(res.status, 400);
+});
+
+test('GET /api/tasks?done=TRUE answers 400', async (t) => {
+  const base = await startWithOneDoneTask(t);
+  const res = await fetch(`${base}/api/tasks?done=TRUE`);
+  assert.strictEqual(res.status, 400);
+});
+
 async function getPage(t) {
   const { base } = await start(t);
   return (await fetch(`${base}/`)).text();
