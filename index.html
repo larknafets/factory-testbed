@@ -1,20 +1,49 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Tasks</title></head>
+<head>
+  <meta charset="utf-8">
+  <title>Tasks</title>
+  <style>
+    .done { text-decoration: line-through; }
+  </style>
+</head>
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
+  <div id="filter">
+    <button data-filter="all">All</button>
+    <button data-filter="open">Open</button>
+    <button data-filter="done">Done</button>
+  </div>
   <ul id="list"></ul>
   <script>
+    const urls = { all: '/api/tasks', open: '/api/tasks?done=false', done: '/api/tasks?done=true' };
+    let current = 'all';
     async function load() {
-      const tasks = await (await fetch('/api/tasks')).json();
+      const tasks = await (await fetch(urls[current])).json();
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
         const li = document.createElement('li');
-        li.textContent = t.title;
+        li.innerHTML = '<input type="checkbox" data-action="toggle"> <span></span> <button data-action="delete">Delete</button>';
+        const box = li.querySelector('[data-action="toggle"]');
+        const span = li.querySelector('span');
+        span.textContent = t.title;
+        box.checked = t.done;
+        if (t.done) span.classList.add('done');
+        box.addEventListener('change', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'PATCH', body: JSON.stringify({ done: box.checked }) });
+          load();
+        });
+        li.querySelector('[data-action="delete"]').addEventListener('click', async () => {
+          await fetch('/api/tasks/' + t.id, { method: 'DELETE' });
+          load();
+        });
         list.append(li);
       }
+    }
+    for (const b of document.querySelectorAll('[data-filter]')) {
+      b.addEventListener('click', () => { current = b.dataset.filter; load(); });
     }
     document.getElementById('form').addEventListener('submit', async (e) => {
       e.preventDefault();
