@@ -47,3 +47,47 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+function post(base, body) {
+  return fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+test('POST /api/tasks answers 201 with the stored id and title', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, { title: 'Buy milk' });
+  assert.strictEqual(res.status, 201);
+  const task = await res.json();
+  assert.strictEqual(task.title, 'Buy milk');
+  assert.ok(task.id !== undefined && task.id !== null);
+});
+
+test('POST /api/tasks without a title answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, {});
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks with a whitespace-only title answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, { title: ' \t\n ' });
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks gives every task a unique id', async (t) => {
+  const { base } = await start(t);
+  const ids = [];
+  for (const title of ['a', 'b', 'c']) ids.push((await (await post(base, { title })).json()).id);
+  assert.strictEqual(new Set(ids).size, 3);
+});
+
+test('GET /api/tasks lists tasks in insertion order', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['first', 'second', 'third']) await post(base, { title });
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual((await res.json()).map((x) => x.title), ['first', 'second', 'third']);
+});
