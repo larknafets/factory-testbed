@@ -76,6 +76,13 @@ test('POST /api/tasks with a JSON null body answers 400', async (t) => {
   assert.strictEqual((await post(base, 'null')).status, 400);
 });
 
+for (const [name, body] of [['a number', 123], ['an array', ['a']], ['an object', {}], ['a boolean', true]]) {
+  test(`POST /api/tasks with ${name} as title answers 400`, async (t) => {
+    const { base } = await start(t);
+    assert.strictEqual((await post(base, JSON.stringify({ title: body }))).status, 400);
+  });
+}
+
 test('POST /api/tasks with a JSON array body answers 400', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await post(base, '[]')).status, 400);
