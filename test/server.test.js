@@ -75,6 +75,14 @@ test('POST /api/tasks with a whitespace-only title answers 400', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+for (const [kind, title] of [['a number', 5], ['an array', ['a']], ['an object', { a: 1 }]]) {
+  test(`POST /api/tasks with ${kind} as title answers 400`, async (t) => {
+    const { base } = await start(t);
+    const res = await postJson(base, { title });
+    assert.strictEqual(res.status, 400);
+  });
+}
+
 test('POST /api/tasks with a body that is not JSON answers 400', async (t) => {
   const { base } = await start(t);
   const res = await post(base, 'not json');
