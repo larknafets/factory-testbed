@@ -5,13 +5,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
 
-async function start(t, seed) {
+async function start(t, seed, rawContent) {
   const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
   if (seed) fs.writeFileSync(dataFile, JSON.stringify(seed));
+  if (rawContent) fs.writeFileSync(dataFile, rawContent);
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { dataFile, base: `http://127.0.0.1:${server.address().port}` };
 }
 
 test('GET /health answers ok', async (t) => {
@@ -121,4 +122,16 @@ test('GET / serves the form, the list and the tasks API calls', async (t) => {
   for (const part of ['<form id="form">', '<ul id="list">', '/api/tasks', 'POST', 'application/json']) {
     assert.ok(html.includes(part), `page should contain ${part}`);
   }
+});
+
+test('POST /api/tasks keeps a corrupt data file and answers 500', async (t) => {
+  const { base, dataFile } = await start(t, null, 'not json{');
+  const res = await fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Buy milk' }),
+  });
+  assert.strictEqual(res.status, 500);
+  assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), 'not json{');
+  assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
 });
