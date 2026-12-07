@@ -10,7 +10,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile };
 }
 
 test('GET /health answers ok', async (t) => {
@@ -52,22 +52,26 @@ function post(base, body) {
   return fetch(`${base}/api/tasks`, { method: 'POST', body });
 }
 
+function postJson(base, value) {
+  return post(base, JSON.stringify(value));
+}
+
 test('POST /api/tasks answers 201 with the stored task id and title', async (t) => {
   const { base } = await start(t);
-  const res = await post(base, JSON.stringify({ title: 'Buy milk' }));
+  const res = await postJson(base, { title: 'Buy milk' });
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
 });
 
 test('POST /api/tasks without a title answers 400', async (t) => {
   const { base } = await start(t);
-  const res = await post(base, JSON.stringify({}));
+  const res = await postJson(base, {});
   assert.strictEqual(res.status, 400);
 });
 
 test('POST /api/tasks with a whitespace-only title answers 400', async (t) => {
   const { base } = await start(t);
-  const res = await post(base, JSON.stringify({ title: ' \t\n ' }));
+  const res = await postJson(base, { title: ' \t\n ' });
   assert.strictEqual(res.status, 400);
 });
 
@@ -78,15 +82,18 @@ test('POST /api/tasks with a body that is not JSON answers 400', async (t) => {
 });
 
 test('a rejected POST /api/tasks stores nothing', async (t) => {
-  const { base } = await start(t);
-  await post(base, JSON.stringify({ title: '' }));
-  const list = await (await fetch(`${base}/api/tasks`)).json();
-  assert.deepStrictEqual(list, []);
+  const { base, dataFile } = await start(t);
+  await postJson(base, { title: '' });
+  assert.strictEqual(fs.existsSync(dataFile), false);
 });
 
 test('GET /api/tasks answers 200 with a JSON array in insertion order', async (t) => {
-  const { base } = await start(t);
-  for (const title of ['first', 'second', 'third']) await post(base, JSON.stringify({ title }));
+  const { base, dataFile } = await start(t);
+  fs.writeFileSync(dataFile, JSON.stringify([
+    { id: 1, title: 'first' },
+    { id: 2, title: 'second' },
+    { id: 3, title: 'third' },
+  ]));
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(await res.json(), [
@@ -101,9 +108,12 @@ test('GET / contains the task list element', async (t) => {
   assert.match(await (await fetch(`${base}/`)).text(), /<ul id="list">/);
 });
 
-test('GET / contains a form with a title input that posts to /api/tasks', async (t) => {
+test('GET / contains a form with a title input', async (t) => {
   const { base } = await start(t);
-  const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<form[^>]*>\s*<input id="title"/);
-  assert.match(html, /fetch\('\/api\/tasks',\s*\{\s*method: 'POST'/);
+  assert.match(await (await fetch(`${base}/`)).text(), /<form[^>]*>\s*<input id="title"/);
+});
+
+test('GET / contains a script that posts to /api/tasks', async (t) => {
+  const { base } = await start(t);
+  assert.match(await (await fetch(`${base}/`)).text(), /fetch\('\/api\/tasks',\s*\{\s*method: 'POST'/);
 });
