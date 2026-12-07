@@ -125,3 +125,17 @@ test('GET / contains a script that posts to /api/tasks', async (t) => {
   const { base } = await start(t);
   assert.match(await (await fetch(`${base}/`)).text(), /fetch\('\/api\/tasks',\s*\{\s*method: 'POST'/);
 });
+
+test('POST /api/tasks trims the title it stores', async (t) => {
+  const { base } = await start(t);
+  const res = await postJson(base, { title: '  Buy milk ' });
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
+});
+
+test('tasks posted one after another list in the order added with distinct ids', async (t) => {
+  const { base } = await start(t);
+  await postJson(base, { title: 'b' });
+  await postJson(base, { title: 'a' });
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list, [{ id: 1, title: 'b' }, { id: 2, title: 'a' }]);
+});
