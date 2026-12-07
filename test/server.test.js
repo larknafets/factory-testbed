@@ -47,3 +47,39 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+function post(base, body) {
+  return fetch(`${base}/api/tasks`, { method: 'POST', body });
+}
+
+test('POST /api/tasks answers 201 with the stored task id and title', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({ title: 'Buy milk' }));
+  assert.strictEqual(res.status, 201);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
+});
+
+test('POST /api/tasks without a title answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({}));
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks with a whitespace-only title answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({ title: ' \t\n ' }));
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks with a body that is not JSON answers 400', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, 'not json');
+  assert.strictEqual(res.status, 400);
+});
+
+test('a rejected POST /api/tasks stores nothing', async (t) => {
+  const { base } = await start(t);
+  await post(base, JSON.stringify({ title: '' }));
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list, []);
+});
