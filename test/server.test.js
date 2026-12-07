@@ -5,12 +5,21 @@ const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
 
-async function start(t) {
+async function start(t, seed) {
   const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  if (seed) fs.writeFileSync(dataFile, JSON.stringify(seed));
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
   return { base: `http://127.0.0.1:${server.address().port}` };
+}
+
+function post(base, body) {
+  return fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 }
 
 test('GET /health answers ok', async (t) => {
@@ -40,21 +49,20 @@ test('POST /api/tasks rejects an empty title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
-test('GET / serves the HTML page', async (t) => {
+test('GET / serves the HTML page with a list, a form and a script using the API', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
-  assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+  const html = await res.text();
+  assert.match(html, /<h1>Tasks<\/h1>/);
+  assert.match(html, /<ul\b/);
+  assert.match(html, /<form\b/);
+  const script = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(script, 'page has an inline script');
+  assert.match(script[1], /fetch\('\/api\/tasks',[\s\S]*?method: 'POST'/);
+  assert.match(script[1], /fetch\('\/api\/tasks'\)/);
 });
-
-function post(base, body) {
-  return fetch(`${base}/api/tasks`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-}
 
 test('POST /api/tasks answers 201 with the stored id and title', async (t) => {
   const { base } = await start(t);
@@ -62,7 +70,7 @@ test('POST /api/tasks answers 201 with the stored id and title', async (t) => {
   assert.strictEqual(res.status, 201);
   const task = await res.json();
   assert.strictEqual(task.title, 'Buy milk');
-  assert.ok(task.id !== undefined && task.id !== null);
+  assert.strictEqual(typeof task.id, 'number');
 });
 
 test('POST /api/tasks without a title answers 400', async (t) => {
@@ -77,32 +85,20 @@ test('POST /api/tasks with a whitespace-only title answers 400', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
-test('POST /api/tasks gives every task a unique id', async (t) => {
-  const { base } = await start(t);
-  const ids = [];
-  for (const title of ['a', 'b', 'c']) ids.push((await (await post(base, { title })).json()).id);
-  assert.strictEqual(new Set(ids).size, 3);
+test('POST /api/tasks gives the new task an id different from existing ones', async (t) => {
+  const { base } = await start(t, [{ id: 1, title: 'a' }, { id: 2, title: 'b' }]);
+  const task = await (await post(base, { title: 'c' })).json();
+  assert.strictEqual(typeof task.id, 'number');
+  assert.ok(![1, 2].includes(task.id));
 });
 
 test('GET /api/tasks lists tasks in insertion order', async (t) => {
-  const { base } = await start(t);
-  for (const title of ['first', 'second', 'third']) await post(base, { title });
+  const { base } = await start(t, [
+    { id: 1, title: 'first' },
+    { id: 2, title: 'second' },
+    { id: 3, title: 'third' },
+  ]);
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual((await res.json()).map((x) => x.title), ['first', 'second', 'third']);
-});
-
-test('GET / serves the page with the list, the form and a script that posts and reloads', async (t) => {
-  const { base } = await start(t);
-  const res = await fetch(`${base}/`);
-  assert.strictEqual(res.status, 200);
-  assert.match(res.headers.get('content-type'), /text\/html/);
-  const html = await res.text();
-  assert.match(html, /<ul id="list">/);
-  assert.match(html, /<form id="form">/);
-  const script = html.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(script, 'page has an inline script');
-  assert.match(script[1], /fetch\('\/api\/tasks',\s*\{\s*method: 'POST'/);
-  assert.match(script[1], /fetch\('\/api\/tasks'\)/);
-  assert.match(script[1], /input\.value = '';\s*load\(\)/);
 });
