@@ -110,3 +110,13 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+test('GET / serves the form, the list and the /api/tasks calls', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<form id="form">/);
+  assert.match(html, /<ul id="list">/);
+  assert.match(html, /fetch\('\/api\/tasks'\)/);
+  assert.match(html, /fetch\('\/api\/tasks', \{\s*method: 'POST'/);
+  assert.match(html, /'Content-Type': 'application\/json'/);
+});
