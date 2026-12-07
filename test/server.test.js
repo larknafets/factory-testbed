@@ -83,3 +83,27 @@ test('a rejected POST /api/tasks stores nothing', async (t) => {
   const list = await (await fetch(`${base}/api/tasks`)).json();
   assert.deepStrictEqual(list, []);
 });
+
+test('GET /api/tasks answers 200 with a JSON array in insertion order', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['first', 'second', 'third']) await post(base, JSON.stringify({ title }));
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), [
+    { id: 1, title: 'first' },
+    { id: 2, title: 'second' },
+    { id: 3, title: 'third' },
+  ]);
+});
+
+test('GET / contains the task list element', async (t) => {
+  const { base } = await start(t);
+  assert.match(await (await fetch(`${base}/`)).text(), /<ul id="list">/);
+});
+
+test('GET / contains a form with a title input that posts to /api/tasks', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<form[^>]*>\s*<input id="title"/);
+  assert.match(html, /fetch\('\/api\/tasks',\s*\{\s*method: 'POST'/);
+});
