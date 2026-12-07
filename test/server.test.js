@@ -91,3 +91,18 @@ test('GET /api/tasks lists tasks in insertion order', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual((await res.json()).map((x) => x.title), ['first', 'second', 'third']);
 });
+
+test('GET / serves the page with the list, the form and a script that posts and reloads', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/`);
+  assert.strictEqual(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/html/);
+  const html = await res.text();
+  assert.match(html, /<ul id="list">/);
+  assert.match(html, /<form id="form">/);
+  const script = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(script, 'page has an inline script');
+  assert.match(script[1], /fetch\('\/api\/tasks',\s*\{\s*method: 'POST'/);
+  assert.match(script[1], /fetch\('\/api\/tasks'\)/);
+  assert.match(script[1], /input\.value = '';\s*load\(\)/);
+});
