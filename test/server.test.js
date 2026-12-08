@@ -47,3 +47,36 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+function postTask(base, body) {
+  return fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  });
+}
+
+test('POST /api/tasks answers 201 with the stored task id and title', async (t) => {
+  const { base } = await start(t);
+  const res = await postTask(base, JSON.stringify({ title: 'Buy milk' }));
+  assert.strictEqual(res.status, 201);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
+});
+
+test('POST /api/tasks rejects a missing title', async (t) => {
+  const { base } = await start(t);
+  const res = await postTask(base, JSON.stringify({}));
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks rejects a blank title', async (t) => {
+  const { base } = await start(t);
+  const res = await postTask(base, JSON.stringify({ title: '   ' }));
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks rejects malformed JSON', async (t) => {
+  const { base } = await start(t);
+  const res = await postTask(base, '{"title": ');
+  assert.strictEqual(res.status, 400);
+});
