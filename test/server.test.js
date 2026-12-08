@@ -47,3 +47,19 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+test('GET /api/tasks returns tasks in insertion order with id and title', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['first', 'second', 'third']) {
+    await fetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+  }
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  const list = await res.json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['first', 'second', 'third']);
+  for (const task of list) assert.ok('id' in task);
+});
