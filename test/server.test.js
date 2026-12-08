@@ -62,3 +62,9 @@ test('POST /api/tasks answers 201 with the stored task id and title', async (t) 
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
 });
+
+test('POST /api/tasks rejects a missing title', async (t) => {
+  const { base } = await start(t);
+  const res = await postTask(base, JSON.stringify({}));
+  assert.strictEqual(res.status, 400);
+});
