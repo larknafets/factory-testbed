@@ -74,3 +74,9 @@ test('POST /api/tasks rejects a blank title', async (t) => {
   const res = await postTask(base, JSON.stringify({ title: '   ' }));
   assert.strictEqual(res.status, 400);
 });
+
+test('POST /api/tasks rejects malformed JSON', async (t) => {
+  const { base } = await start(t);
+  const res = await postTask(base, '{"title": ');
+  assert.strictEqual(res.status, 400);
+});
