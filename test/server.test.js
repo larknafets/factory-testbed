@@ -80,3 +80,27 @@ test('POST /api/tasks rejects malformed JSON', async (t) => {
   const res = await postTask(base, '{"title": ');
   assert.strictEqual(res.status, 400);
 });
+
+test('GET /api/tasks returns tasks in insertion order with id and title', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['first', 'second', 'third']) {
+    await fetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+  }
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  const list = await res.json();
+  assert.deepStrictEqual(list.map((x) => x.title), ['first', 'second', 'third']);
+  for (const task of list) assert.ok('id' in task);
+});
+
+test('GET / serves the list, the add form and loads tasks from the API', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<ul id="list">/);
+  assert.match(html, /<form id="form"[^>]*>\s*<input[^>]*>\s*<button/);
+  assert.match(html, /fetch\('\/api\/tasks'\)/);
+});
