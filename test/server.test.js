@@ -82,3 +82,27 @@ test('GET /api/tasks lists tasks with ids in insertion order', async (t) => {
     { id: 3, title: 'Third' },
   ]);
 });
+
+test('GET / page has an add form with an input and a submit button', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<form[^>]*>[\s\S]*<input[\s\S]*<button[\s\S]*<\/form>/);
+});
+
+test('GET / page has a list element for the task titles', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<ul[^>]*id="list"/);
+});
+
+test('GET / page script fetches /api/tasks to fill the list', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /fetch\('\/api\/tasks'\)/);
+});
+
+test('GET / page script POSTs new tasks to /api/tasks', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /fetch\('\/api\/tasks',\s*\{\s*method:\s*'POST'/);
+});
