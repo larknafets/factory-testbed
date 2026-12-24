@@ -73,6 +73,15 @@ test('POST /api/tasks rejects a whitespace-only title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+test('POST /api/tasks rejects a non-string title and stores nothing', async (t) => {
+  const { base } = await start(t);
+  for (const title of [5, true, ['a'], { a: 1 }]) {
+    const res = await post(base, JSON.stringify({ title }));
+    assert.strictEqual(res.status, 400);
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
 test('POST /api/tasks rejects an invalid JSON body', async (t) => {
   const { base } = await start(t);
   const res = await post(base, '{not json');
