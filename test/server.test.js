@@ -5,8 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
 
-async function start(t) {
+async function start(t, seed) {
   const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  if (seed) fs.writeFileSync(dataFile, JSON.stringify(seed));
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
@@ -48,32 +49,35 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
 
-function post(base, body) {
+function postRaw(base, body) {
   return fetch(`${base}/api/tasks`, { method: 'POST', body });
 }
 
 test('POST /api/tasks answers 201 with the id and title of the stored task', async (t) => {
   const { base } = await start(t);
-  const res = await post(base, JSON.stringify({ title: 'Buy milk' }));
+  const res = await postRaw(base, JSON.stringify({ title: 'Buy milk' }));
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
 });
 
 test('POST /api/tasks rejects a missing title', async (t) => {
   const { base } = await start(t);
-  const res = await post(base, JSON.stringify({}));
+  const res = await postRaw(base, JSON.stringify({}));
   assert.strictEqual(res.status, 400);
 });
 
 test('POST /api/tasks rejects invalid JSON', async (t) => {
   const { base } = await start(t);
-  const res = await post(base, '{not json');
+  const res = await postRaw(base, '{not json');
   assert.strictEqual(res.status, 400);
 });
 
 test('GET /api/tasks lists tasks with ids in insertion order', async (t) => {
-  const { base } = await start(t);
-  for (const title of ['First', 'Second', 'Third']) await post(base, JSON.stringify({ title }));
+  const { base } = await start(t, [
+    { id: 1, title: 'First' },
+    { id: 2, title: 'Second' },
+    { id: 3, title: 'Third' },
+  ]);
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(await res.json(), [
