@@ -40,6 +40,45 @@ test('POST /api/tasks rejects an empty title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+function post(base, body) {
+  return fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  });
+}
+
+test('POST /api/tasks answers 201 with the stored task', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({ title: 'Buy milk' }));
+  assert.strictEqual(res.status, 201);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
+});
+
+test('POST /api/tasks rejects a missing title', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({}));
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks rejects an empty title', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({ title: '' }));
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks rejects a whitespace-only title', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({ title: '   ' }));
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks rejects an invalid JSON body', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, '{not json');
+  assert.strictEqual(res.status, 400);
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
