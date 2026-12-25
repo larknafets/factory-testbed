@@ -76,3 +76,38 @@ test('POST /api/tasks with invalid JSON answers 400', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await post(base, '{not json')).status, 400);
 });
+
+test('GET /api/tasks answers 200 with an empty array when nothing is stored', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), []);
+});
+
+test('GET /api/tasks returns tasks in the order they were added', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['first', 'second', 'third']) await post(base, JSON.stringify({ title }));
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual((await res.json()).map((x) => x.title), ['first', 'second', 'third']);
+});
+
+test('GET / serves a list for titles that is filled from GET /api/tasks', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<ul id="list">\s*<\/ul>/);
+  assert.match(html, /fetch\('\/api\/tasks'\)/);
+  assert.match(html, /getElementById\('list'\)/);
+  assert.match(html, /textContent = t\.title/);
+});
+
+test('GET / serves a form whose submit posts the title as JSON to /api/tasks', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<form id="form">[\s\S]*<input id="title"[\s\S]*<button>[\s\S]*<\/form>/);
+  assert.match(html, /getElementById\('form'\)\.addEventListener\('submit'/);
+  const postCall = html.match(/fetch\('\/api\/tasks',\s*\{[^}]*method: 'POST'[^}]*\}/);
+  assert.ok(postCall, 'page posts to /api/tasks');
+  assert.match(postCall[0], /Content-Type['"]?: 'application\/json'/);
+  assert.match(postCall[0], /JSON\.stringify\(\{ title: input\.value \}\)/);
+});
