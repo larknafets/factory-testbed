@@ -106,7 +106,7 @@ test('GET / serves a form whose submit posts the title as JSON to /api/tasks', a
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /<form id="form">[\s\S]*<input id="title"[\s\S]*<button>[\s\S]*<\/form>/);
   assert.match(html, /getElementById\('form'\)\.addEventListener\('submit'/);
-  const postCall = html.match(/fetch\('\/api\/tasks',\s*\{[^}]*method: 'POST'[^}]*\}/);
+  const postCall = html.match(/fetch\('\/api\/tasks', \{ method: 'POST'.*\}\);/);
   assert.ok(postCall, 'page posts to /api/tasks');
   assert.match(postCall[0], /Content-Type['"]?: 'application\/json'/);
   assert.match(postCall[0], /JSON\.stringify\(\{ title: input\.value \}\)/);
