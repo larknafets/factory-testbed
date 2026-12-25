@@ -45,7 +45,12 @@ test('GET / serves the HTML page', async (t) => {
   const res = await fetch(`${base}/`);
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
-  assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+  const html = await res.text();
+  assert.match(html, /<h1>Tasks<\/h1>/);
+  assert.match(html, /<ul id="list">/);
+  assert.match(html, /<form id="form">/);
+  assert.match(html, /fetch\('\/api\/tasks'\)/);
+  assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST'/);
 });
 
 function postTask(base, body) {
@@ -84,16 +89,6 @@ test('GET /api/tasks lists tasks in the order they were added', async (t) => {
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
   const list = await res.json();
-  assert.deepStrictEqual(list.map((x) => x.title), ['First', 'Second']);
-});
-
-test('GET / serves a page with the task list, the add form and the API', async (t) => {
-  const { base } = await start(t);
-  const res = await fetch(`${base}/`);
-  assert.strictEqual(res.status, 200);
-  const html = await res.text();
-  assert.match(html, /<ul id="list">/);
-  assert.match(html, /<form id="form">/);
-  assert.match(html, /fetch\('\/api\/tasks'\)/);
-  assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST'/);
+  assert.ok(Array.isArray(list));
+  assert.deepStrictEqual(list.map((task) => task.title), ['First', 'Second']);
 });
