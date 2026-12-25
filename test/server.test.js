@@ -47,3 +47,14 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+test('GET / serves a page with the task list, the add form and the API', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/`);
+  assert.strictEqual(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /<ul id="list">/);
+  assert.match(html, /<form id="form">/);
+  assert.match(html, /fetch\('\/api\/tasks'\)/);
+  assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST'/);
+});
