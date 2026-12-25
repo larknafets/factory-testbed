@@ -77,6 +77,13 @@ test('POST /api/tasks with invalid JSON answers 400', async (t) => {
   assert.strictEqual((await post(base, '{not json')).status, 400);
 });
 
+test('POST /api/tasks with a non-string title answers 400', async (t) => {
+  const { base } = await start(t);
+  for (const title of [5, ['a'], {}, true]) {
+    assert.strictEqual((await post(base, JSON.stringify({ title }))).status, 400);
+  }
+});
+
 test('GET /api/tasks answers 200 with an empty array when nothing is stored', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/api/tasks`);
