@@ -10,7 +10,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile };
 }
 
 test('GET /health answers ok', async (t) => {
@@ -46,4 +46,33 @@ test('GET / serves the HTML page', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+});
+
+function post(base, body) {
+  return fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+}
+
+test('POST /api/tasks answers 201 with id and title and persists the task', async (t) => {
+  const { base, dataFile } = await start(t);
+  const res = await post(base, JSON.stringify({ title: 'Buy milk' }));
+  assert.strictEqual(res.status, 201);
+  const task = await res.json();
+  assert.strictEqual(task.title, 'Buy milk');
+  assert.strictEqual(typeof task.id, 'number');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(dataFile, 'utf8')), [task]);
+});
+
+test('POST /api/tasks without a title answers 400', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await post(base, JSON.stringify({}))).status, 400);
+});
+
+test('POST /api/tasks with a whitespace-only title answers 400', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await post(base, JSON.stringify({ title: ' \t ' }))).status, 400);
+});
+
+test('POST /api/tasks with invalid JSON answers 400', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await post(base, '{not json')).status, 400);
 });
