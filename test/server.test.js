@@ -86,3 +86,14 @@ test('GET /api/tasks lists tasks in the order they were added', async (t) => {
   const list = await res.json();
   assert.deepStrictEqual(list.map((x) => x.title), ['First', 'Second']);
 });
+
+test('GET / serves a page with the task list, the add form and the API', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/`);
+  assert.strictEqual(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /<ul id="list">/);
+  assert.match(html, /<form id="form">/);
+  assert.match(html, /fetch\('\/api\/tasks'\)/);
+  assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST'/);
+});
