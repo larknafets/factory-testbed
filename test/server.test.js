@@ -162,6 +162,59 @@ test('POST /api/tasks does not reuse the id of the deleted highest task', async 
   assert.deepStrictEqual(await res.json(), { id: 3, title: 'Buy eggs', done: false });
 });
 
+test('a used id is not reused after deleting the last remaining task and a restart', async (t) => {
+  const dataFile = newDataFile();
+  const before = await start(t, dataFile);
+  await addTask(before.base, 'Buy milk');
+  await deleteTask(before.base, 1);
+  const after = await start(t, dataFile);
+  const res = await addTask(after.base, 'Buy bread');
+  assert.deepStrictEqual(await res.json(), { id: 2, title: 'Buy bread', done: false });
+});
+
+test('a deletion survives a restart of the server', async (t) => {
+  const dataFile = newDataFile();
+  const before = await start(t, dataFile);
+  await addTask(before.base, 'Buy milk');
+  await addTask(before.base, 'Buy bread');
+  await deleteTask(before.base, 1);
+  const after = await start(t, dataFile);
+  assert.deepStrictEqual(await listTasks(after.base), [{ id: 2, title: 'Buy bread', done: false }]);
+});
+
+const previousFormat = JSON.stringify([
+  { id: 7, title: 'Buy milk', done: true },
+  { id: 3, title: 'Buy bread', done: false },
+]);
+
+test('GET /api/tasks lists all tasks of a data file in the previous format', async (t) => {
+  const dataFile = newDataFile();
+  fs.writeFileSync(dataFile, previousFormat);
+  const { base } = await start(t, dataFile);
+  assert.deepStrictEqual(await listTasks(base), [
+    { id: 7, title: 'Buy milk', done: true },
+    { id: 3, title: 'Buy bread', done: false },
+  ]);
+});
+
+test('POST /api/tasks continues above the highest id of a file in the previous format', async (t) => {
+  const dataFile = newDataFile();
+  fs.writeFileSync(dataFile, previousFormat);
+  const { base } = await start(t, dataFile);
+  const res = await addTask(base, 'Buy eggs');
+  assert.strictEqual((await res.json()).id, 8);
+  assert.deepStrictEqual((await listTasks(base)).map((task) => task.id), [7, 3, 8]);
+});
+
+test('POST /api/tasks does not reuse an id deleted from a file in the previous format', async (t) => {
+  const dataFile = newDataFile();
+  fs.writeFileSync(dataFile, previousFormat);
+  const { base } = await start(t, dataFile);
+  await deleteTask(base, 7);
+  const res = await addTask(base, 'Buy eggs');
+  assert.strictEqual((await res.json()).id, 8);
+});
+
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
