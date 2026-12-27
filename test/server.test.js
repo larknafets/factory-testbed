@@ -145,6 +145,14 @@ test('DELETE /api/tasks/<id> removes only that task and keeps the other ids', as
   ]);
 });
 
+test('DELETE /api/tasks/<id> answers 404 for an unknown id', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'Buy milk');
+  const res = await deleteTask(base, 2);
+  assert.strictEqual(res.status, 404);
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: false }]);
+});
+
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();

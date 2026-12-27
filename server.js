@@ -61,7 +61,10 @@ function createServer(dataFile) {
 
   function handleDeleteTask(req, res, id) {
     const tasks = readTasks();
-    writeTasks(tasks.filter((t) => String(t.id) !== id));
+    const index = tasks.findIndex((t) => String(t.id) === id);
+    if (index === -1) return send(res, 404, { error: 'not found' });
+    tasks.splice(index, 1);
+    writeTasks(tasks);
     res.writeHead(204);
     res.end();
   }
