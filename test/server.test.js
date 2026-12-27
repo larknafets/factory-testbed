@@ -21,7 +21,7 @@ test('GET /health answers ok', async (t) => {
   assert.deepStrictEqual(await res.json(), { status: 'ok' });
 });
 
-function addTask(base, body) {
+function postTask(base, body) {
   return fetch(`${base}/api/tasks`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -31,26 +31,26 @@ function addTask(base, body) {
 
 test('POST /api/tasks answers 201 with the stored task', async (t) => {
   const { base } = await start(t);
-  const res = await addTask(base, { title: 'Buy milk' });
+  const res = await postTask(base, { title: 'Buy milk' });
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
 });
 
 test('POST /api/tasks rejects a missing title', async (t) => {
   const { base } = await start(t);
-  const res = await addTask(base, {});
+  const res = await postTask(base, {});
   assert.strictEqual(res.status, 400);
 });
 
 test('POST /api/tasks rejects a blank title', async (t) => {
   const { base } = await start(t);
-  const res = await addTask(base, { title: '  ' });
+  const res = await postTask(base, { title: '  ' });
   assert.strictEqual(res.status, 400);
 });
 
 test('GET /api/tasks lists all tasks in the order they were added', async (t) => {
   const { base } = await start(t);
-  for (const title of ['Walk dog', 'Buy milk', 'Call mum']) await addTask(base, { title });
+  for (const title of ['Walk dog', 'Buy milk', 'Call mum']) await postTask(base, { title });
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(await res.json(), [
@@ -107,17 +107,28 @@ async function assertListed(list, titles) {
 
 test('the page at / shows the task titles as a list', async (t) => {
   const { base } = await start(t);
-  await addTask(base, { title: 'Walk dog' });
-  await addTask(base, { title: 'Buy milk' });
+  await postTask(base, { title: 'Walk dog' });
+  await postTask(base, { title: 'Buy milk' });
   const { elements } = await openPage(base);
   assert.strictEqual(elements.list.tag, 'ul');
   await assertListed(elements.list, ['Walk dog', 'Buy milk']);
   assert.deepStrictEqual(elements.list.children.map((c) => c.tag), ['li', 'li']);
 });
 
+// Polls too, so the check cannot race a POST the page did not await.
+async function assertStored(base, titles) {
+  const stored = async () => (await (await fetch(`${base}/api/tasks`)).json()).map((task) => task.title);
+  let actual = await stored();
+  for (let i = 0; i < 100 && actual.length !== titles.length; i++) {
+    await new Promise((r) => setTimeout(r, 10));
+    actual = await stored();
+  }
+  assert.deepStrictEqual(actual, titles);
+}
+
 test('the form on the page adds a task and lists it', async (t) => {
   const { base } = await start(t);
-  await addTask(base, { title: 'Walk dog' });
+  await postTask(base, { title: 'Walk dog' });
   const { html, elements } = await openPage(base);
   await assertListed(elements.list, ['Walk dog']);
   assert.match(html, /<form id="form">.*<input id="title"[^>]*>.*<button>.*<\/form>/);
@@ -129,4 +140,5 @@ test('the form on the page adds a task and lists it', async (t) => {
   assert.ok(prevented, 'the browser must not reload the page on submit');
   assert.strictEqual(elements.title.value, '');
   await assertListed(elements.list, ['Walk dog', 'Buy milk']);
+  await assertStored(base, ['Walk dog', 'Buy milk']);
 });
