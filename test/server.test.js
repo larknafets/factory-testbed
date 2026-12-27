@@ -252,6 +252,14 @@ test('GET /api/tasks without the parameter lists done and open tasks', async (t)
   assert.deepStrictEqual((await res.json()).map((task) => task.id), [1, 2, 3, 4]);
 });
 
+for (const query of ['done=', 'done', 'done=1', 'done=TRUE', 'done=open', 'done=true&done=no']) {
+  test(`GET /api/tasks?${query} answers 400`, async (t) => {
+    const { base } = await start(t);
+    const res = await fetch(`${base}/api/tasks?${query}`);
+    assert.strictEqual(res.status, 400);
+  });
+}
+
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
