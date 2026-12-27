@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -11,7 +12,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { server, base: `http://127.0.0.1:${server.address().port}` };
 }
 
 test('GET /health answers ok', async (t) => {
@@ -35,6 +36,36 @@ test('POST /api/tasks answers 201 with the stored task', async (t) => {
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
 });
+
+// Sends the second part only once the server has received the first, so it really reads two chunks.
+function postInTwoChunks(server, base, first, second) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on('error', reject);
+    server.once('request', (incoming) => incoming.once('data', () => req.end(second)));
+    req.write(first);
+  });
+}
+
+// 2, 3 and 4 bytes in UTF-8.
+for (const char of ['ü', '€', '🥛']) {
+  test(`POST /api/tasks keeps ${char} intact when a chunk boundary splits it`, async (t) => {
+    const { server, base } = await start(t);
+    const title = `M${char}ll`;
+    const body = Buffer.from(JSON.stringify({ title }));
+    const inside = body.indexOf(char) + 1;
+    const status = await postInTwoChunks(server, base, body.subarray(0, inside), body.subarray(inside));
+    assert.strictEqual(status, 201);
+    const res = await fetch(`${base}/api/tasks`);
+    assert.deepStrictEqual(await res.json(), [{ id: 1, title }]);
+  });
+}
 
 test('POST /api/tasks rejects a missing title', async (t) => {
   const { base } = await start(t);
