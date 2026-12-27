@@ -35,12 +35,20 @@ function createServer(dataFile) {
     fs.writeFileSync(dataFile, JSON.stringify(data, null, 2));
   }
 
-  function handleSetTaskDone(req, res, id) {
+  // Calls back with the parsed request body, or undefined if it is not JSON.
+  function readJsonBody(req, callback) {
     let raw = '';
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
-      let done;
-      try { done = JSON.parse(raw)?.done; } catch { done = undefined; }
+      let body;
+      try { body = JSON.parse(raw); } catch { body = undefined; }
+      callback(body);
+    });
+  }
+
+  function handleSetTaskDone(req, res, id) {
+    readJsonBody(req, (body) => {
+      const done = body?.done;
       if (typeof done !== 'boolean') return send(res, 400, { error: 'done must be a boolean' });
       const data = readData();
       const task = data.tasks.find((t) => t.id === id);
@@ -61,11 +69,10 @@ function createServer(dataFile) {
   }
 
   function handleAddTask(req, res) {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    readJsonBody(req, (body) => {
       let title;
-      try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
+      // String() throws on an object such as {"toString":1}.
+      try { title = String(body?.title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
       const data = readData();
       const task = { id: ++data.lastId, title, done: false };
