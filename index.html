@@ -11,7 +11,10 @@
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
   <ul id="list"></ul>
   <template id="task">
-    <li><label><input type="checkbox" data-action="toggle"> <span class="title"></span></label></li>
+    <li>
+      <label><input type="checkbox" data-action="toggle"> <span class="title"></span></label>
+      <button type="button" data-action="delete">Delete</button>
+    </li>
   </template>
   <script>
     async function load() {
@@ -26,6 +29,10 @@
         toggle.checked = t.done;
         toggle.addEventListener('change', async () => {
           await fetch(`/api/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ done: toggle.checked }) });
+          load();
+        });
+        li.querySelector('[data-action="delete"]').addEventListener('click', async () => {
+          await fetch(`/api/tasks/${t.id}`, { method: 'DELETE' });
           load();
         });
         list.append(li);

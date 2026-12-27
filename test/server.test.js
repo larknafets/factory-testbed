@@ -222,6 +222,16 @@ test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   assert.match(html, /fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{\s*method: 'PATCH'/);
 });
 
+test('GET / serves a delete button per task that uses the DELETE route', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<template id="task">[^]*<button type="button" data-action="delete">[^]*<\/template>/);
+  assert.match(
+    html,
+    /'\[data-action="delete"\]'\)\.addEventListener\('click', async \(\) => \{\s*await fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{ method: 'DELETE' \}\);\s*load\(\);/,
+  );
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
