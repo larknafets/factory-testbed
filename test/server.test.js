@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { createServer } = require('../server');
 
 async function start(t) {
@@ -68,19 +69,66 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
 
+// Serves the page from the server and runs its inline script against a fake DOM.
+async function openPage(base) {
+  const html = await (await fetch(`${base}/`)).text();
+  const list = {
+    children: [],
+    append(child) { this.children.push(child); },
+    set innerHTML(value) { this.children = []; },
+  };
+  const form = { addEventListener(type, listener) { this[`on${type}`] = listener; } };
+  const elements = { list, form, title: { value: '' } };
+  const requests = [];
+  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+    document: { getElementById: (id) => elements[id], createElement: () => ({}) },
+    fetch(url, options) {
+      // Read the body up front, so that nothing after a request waits on I/O.
+      const request = fetch(`${base}${url}`, options).then(async (res) => {
+        const body = await res.text();
+        return { json: async () => JSON.parse(body) };
+      });
+      requests.push(request);
+      return request;
+    },
+  });
+  // Resolves once all requests are answered and the script has handled them.
+  async function settle() {
+    let seen;
+    do {
+      seen = requests.length;
+      await Promise.all(requests);
+      await new Promise(setImmediate);
+    } while (requests.length > seen);
+  }
+  await settle();
+  return {
+    html,
+    input: elements.title,
+    titles: () => list.children.map((li) => li.textContent),
+    async submit() {
+      await form.onsubmit({ preventDefault() {} });
+      await settle();
+    },
+  };
+}
+
 test('GET / lists the task titles', async (t) => {
   const { base } = await start(t);
-  const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<ul id="list">/);
-  assert.match(html, /fetch\('\/api\/tasks'\)/);
-  assert.match(html, /createElement\('li'\)/);
-  assert.match(html, /\.textContent = \w+\.title/);
+  await postTask(base, { title: 'Walk dog' });
+  await postTask(base, { title: 'Buy milk' });
+  const page = await openPage(base);
+  assert.deepStrictEqual(page.titles(), ['Walk dog', 'Buy milk']);
 });
 
 test('GET / has a form that adds a task', async (t) => {
   const { base } = await start(t);
-  const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<form id="form"><input id="title"[^>]*><button>Add<\/button><\/form>/);
-  assert.match(html, /getElementById\('form'\)\.addEventListener\('submit'/);
-  assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST', body: JSON\.stringify\(\{ title: input\.value \}\) \}\)/);
+  const page = await openPage(base);
+  assert.match(page.html, /<form id="form"><input id="title"[^>]*><button>Add<\/button><\/form>/);
+  page.input.value = 'Buy milk';
+  await page.submit();
+  const stored = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(stored, [{ id: 1, title: 'Buy milk' }]);
+  assert.strictEqual(page.input.value, '');
+  assert.deepStrictEqual(page.titles(), ['Buy milk']);
 });
