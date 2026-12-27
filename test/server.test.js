@@ -375,6 +375,16 @@ test('GET / serves a delete button per task that uses the DELETE route', async (
   assert.match(onClick, /await fetch\(`\/api\/tasks\/\$\{\w+\.id\}`, [^;]*method: 'DELETE'[^]*\bload\(\)/);
 });
 
+test('GET / serves a form that adds the entered title and reloads the list', async (t) => {
+  const { base } = await start(t);
+  const html = await getPage(base);
+  assert.match(html, /<form id="form"><input id="title"/);
+  const onSubmit = block(html, /getElementById\('form'\)\.addEventListener\('submit', [^{]*\{/);
+  assert.match(onSubmit, /\((\w+)\) => \{[^]*\b\1\.preventDefault\(\)/);
+  assert.match(onSubmit, /(\w+) = document\.getElementById\('title'\);[^]*JSON\.stringify\(\{ title: \1\.value \}\)/);
+  assert.match(onSubmit, /await fetch\('\/api\/tasks', [^;]*method: 'POST'[^]*\bload\(\)/);
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
