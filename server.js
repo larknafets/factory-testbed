@@ -27,8 +27,9 @@ function createServer(dataFile) {
     send(res, 200, { status: 'ok' });
   }
 
-  function handleListTasks(req, res) {
-    send(res, 200, readData().tasks);
+  function handleListTasks(req, res, query) {
+    const done = query.getAll('done');
+    send(res, 200, readData().tasks.filter((t) => done.every((value) => value === String(t.done))));
   }
 
   function handleAddTask(req, res) {
@@ -80,7 +81,10 @@ function createServer(dataFile) {
 
   return http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/health') return handleHealth(req, res);
-    if (req.method === 'GET' && req.url === '/api/tasks') return handleListTasks(req, res);
+    const [pathname, ...search] = req.url.split('?');
+    if (req.method === 'GET' && pathname === '/api/tasks') {
+      return handleListTasks(req, res, new URLSearchParams(search.join('?')));
+    }
     if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
     const taskPath = req.url.match(/^\/api\/tasks\/([^/?]+)$/);
     if (req.method === 'PATCH' && taskPath) return handleUpdateTask(req, res, taskPath[1]);
