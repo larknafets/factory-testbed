@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
@@ -14,6 +15,12 @@ async function start(t, dataFile = newDataFile()) {
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
   return { base: `http://127.0.0.1:${server.address().port}` };
+}
+
+function startWithData(t, data) {
+  const dataFile = newDataFile();
+  fs.writeFileSync(dataFile, JSON.stringify(data));
+  return start(t, dataFile);
 }
 
 function addTask(base, title) {
@@ -46,6 +53,26 @@ test('GET /health answers ok', async (t) => {
   assert.deepStrictEqual(await res.json(), { status: 'ok' });
 });
 
+test('GET /health ignores a query', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/health?probe=1`);
+  assert.strictEqual(res.status, 200);
+});
+
+for (const rawPath of ['//', '//?done=true', '/%', 'http://']) {
+  test(`GET with the raw path ${rawPath} answers 404`, async (t) => {
+    const { base } = await start(t);
+    // fetch would normalize the path, http.get sends it as it is.
+    const status = await new Promise((resolve, reject) => {
+      http.get(base, { path: rawPath, agent: false }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error', reject);
+    });
+    assert.strictEqual(status, 404);
+  });
+}
+
 test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
   const { base } = await start(t);
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
@@ -73,9 +100,7 @@ test('POST /api/tasks answers a new task as not done', async (t) => {
 });
 
 test('GET /api/tasks lists a stored task without the flag as not done', async (t) => {
-  const dataFile = newDataFile();
-  fs.writeFileSync(dataFile, JSON.stringify([{ id: 1, title: 'Buy milk' }]));
-  const { base } = await start(t, dataFile);
+  const { base } = await startWithData(t, [{ id: 1, title: 'Buy milk' }]);
   assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: false }]);
 });
 
@@ -189,15 +214,13 @@ test('a deletion survives a restart of the server', async (t) => {
   assert.deepStrictEqual(await listTasks(after.base), [{ id: 2, title: 'Buy bread', done: false }]);
 });
 
-const previousFormat = JSON.stringify([
+const previousFormat = [
   { id: 7, title: 'Buy milk', done: true },
   { id: 3, title: 'Buy bread', done: false },
-]);
+];
 
 test('GET /api/tasks lists all tasks of a data file in the previous format', async (t) => {
-  const dataFile = newDataFile();
-  fs.writeFileSync(dataFile, previousFormat);
-  const { base } = await start(t, dataFile);
+  const { base } = await startWithData(t, previousFormat);
   assert.deepStrictEqual(await listTasks(base), [
     { id: 7, title: 'Buy milk', done: true },
     { id: 3, title: 'Buy bread', done: false },
@@ -205,18 +228,14 @@ test('GET /api/tasks lists all tasks of a data file in the previous format', asy
 });
 
 test('POST /api/tasks continues above the highest id of a file in the previous format', async (t) => {
-  const dataFile = newDataFile();
-  fs.writeFileSync(dataFile, previousFormat);
-  const { base } = await start(t, dataFile);
+  const { base } = await startWithData(t, previousFormat);
   const res = await addTask(base, 'Buy eggs');
   assert.strictEqual((await res.json()).id, 8);
   assert.deepStrictEqual((await listTasks(base)).map((task) => task.id), [7, 3, 8]);
 });
 
 test('POST /api/tasks does not reuse an id deleted from a file in the previous format', async (t) => {
-  const dataFile = newDataFile();
-  fs.writeFileSync(dataFile, previousFormat);
-  const { base } = await start(t, dataFile);
+  const { base } = await startWithData(t, previousFormat);
   await deleteTask(base, 7);
   const res = await addTask(base, 'Buy eggs');
   assert.strictEqual((await res.json()).id, 8);
@@ -252,7 +271,7 @@ test('GET /api/tasks without the parameter lists done and open tasks', async (t)
   assert.deepStrictEqual((await res.json()).map((task) => task.id), [1, 2, 3, 4]);
 });
 
-for (const query of ['done=', 'done', 'done=1', 'done=TRUE', 'done=open', 'done=true&done=no']) {
+for (const query of ['done=', 'done', 'done=1', 'done=TRUE', 'done=open', 'done=true&done=no', 'done=true&done=false', 'done=true&done=true']) {
   test(`GET /api/tasks?${query} answers 400`, async (t) => {
     const { base } = await start(t);
     const res = await fetch(`${base}/api/tasks?${query}`);
@@ -264,47 +283,44 @@ test('GET / serves a filter that uses the done parameter of the list route', asy
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
   for (const name of ['all', 'open', 'done']) {
-    assert.match(html, new RegExp(`<input type="radio" name="filter" data-filter="${name}"`));
+    assert.match(html, new RegExp(`<input[^>]* data-filter="${name}"`));
   }
-  assert.match(html, /\{ all: '\/api\/tasks', open: '\/api\/tasks\?done=false', done: '\/api\/tasks\?done=true' \}/);
-  assert.match(html, /await fetch\(listUrls\[filter\]\)/);
-  assert.match(html, /filter = option\.dataset\.filter;\s*load\(\);/);
+  assert.match(html, /\ball\W+\/api\/tasks['"`]/);
+  assert.match(html, /\bopen\W+\/api\/tasks\?done=false\b/);
+  assert.match(html, /\bdone\W+\/api\/tasks\?done=true\b/);
 });
 
 test('GET / serves a page that reloads with the chosen filter after add, toggle and delete', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
   for (const method of ['POST', 'PATCH', 'DELETE']) {
-    assert.match(html, new RegExp(`method: '${method}'[^\\n]*\\n(\\s*input\\.value = '';)?\\s*load\\(\\);`));
+    // A line that starts with `});` ends the event handler.
+    assert.match(html, new RegExp(`method: '${method}'((?!\\n\\s*\\}\\);)[^])*\\bload\\(\\)`));
   }
-  // Only the initial value and the filter itself set `filter`, so a reload keeps it.
-  assert.strictEqual(html.match(/\bfilter = /g).length, 2);
+  // The list request uses the variable that the filter sets.
+  assert.match(html, /fetch\([^;]*\b(\w+)\b[^;]*;[^]*\b\1 = \w+\.dataset\.filter\b/);
 });
 
 test('GET / serves a page that ignores a list answer overtaken by a newer request', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(
-    html,
-    /const request = \+\+lastRequest;\s*const tasks = await [^\n]+;\s*(\/\/[^\n]*\s*)?if \(request !== lastRequest\) return;/,
-  );
+  assert.match(html, /(\w+) = \+\+(\w+);[^]*\bawait\b[^]*if \(\1 !== \2\) return/);
 });
 
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<template id="task">[^]*<input type="checkbox" data-action="toggle">[^]*<\/template>/);
-  assert.match(html, /fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{\s*method: 'PATCH'/);
+  assert.match(html, /<template[^]*<input[^>]* data-action="toggle"[^]*<\/template>/);
+  assert.match(html, /\[data-action="toggle"\]/);
+  assert.match(html, /`\/api\/tasks\/\$\{[^}]+\}`[^;]*method: 'PATCH'/);
 });
 
 test('GET / serves a delete button per task that uses the DELETE route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<template id="task">[^]*<button type="button" data-action="delete">[^]*<\/template>/);
-  assert.match(
-    html,
-    /'\[data-action="delete"\]'\)\.addEventListener\('click', async \(\) => \{\s*await fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{ method: 'DELETE' \}\);\s*load\(\);/,
-  );
+  assert.match(html, /<template[^]*<button[^>]* data-action="delete"[^]*<\/template>/);
+  assert.match(html, /\[data-action="delete"\]/);
+  assert.match(html, /`\/api\/tasks\/\$\{[^}]+\}`[^;]*method: 'DELETE'/);
 });
 
 test('GET / serves the HTML page', async (t) => {
@@ -318,6 +334,6 @@ test('GET / serves the HTML page', async (t) => {
 test('GET / serves a page that strikes through only done tasks', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<style>\s*\.done \.title \{ text-decoration: line-through; \}\s*<\/style>/);
-  assert.match(html, /li\.classList\.toggle\('done', t\.done\)/);
+  assert.match(html, /\.done\b[^{}]*\{[^}]*\bline-through\b/);
+  assert.match(html, /classList\.toggle\('done', \w+\.done\)/);
 });

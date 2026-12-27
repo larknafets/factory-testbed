@@ -2,9 +2,17 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const invalidDone = { error: 'done must be true or false' };
+
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
+}
+
+function readBody(req, onBody) {
+  let raw = '';
+  req.on('data', (c) => (raw += c));
+  req.on('end', () => onBody(raw));
 }
 
 function createServer(dataFile) {
@@ -29,16 +37,14 @@ function createServer(dataFile) {
 
   function handleListTasks(req, res, query) {
     const done = query.getAll('done');
-    if (done.some((value) => value !== 'true' && value !== 'false')) {
-      return send(res, 400, { error: 'done must be true or false' });
+    if (done.length > 1 || done.some((value) => value !== 'true' && value !== 'false')) {
+      return send(res, 400, invalidDone);
     }
     send(res, 200, readData().tasks.filter((t) => done.every((value) => value === String(t.done))));
   }
 
   function handleAddTask(req, res) {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    readBody(req, (raw) => {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
@@ -52,15 +58,13 @@ function createServer(dataFile) {
   }
 
   function handleUpdateTask(req, res, id) {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    readBody(req, (raw) => {
       let done;
       try { done = JSON.parse(raw).done; } catch { done = undefined; }
       const data = readData();
       const task = data.tasks.find((t) => String(t.id) === id);
       if (!task) return send(res, 404, { error: 'not found' });
-      if (typeof done !== 'boolean') return send(res, 400, { error: 'done must be true or false' });
+      if (typeof done !== 'boolean') return send(res, 400, invalidDone);
       task.done = done;
       writeData(data);
       send(res, 200, task);
@@ -83,16 +87,17 @@ function createServer(dataFile) {
   }
 
   return http.createServer((req, res) => {
-    if (req.method === 'GET' && req.url === '/health') return handleHealth(req, res);
+    // Not `new URL`: it throws on malformed request paths like `//`.
     const [pathname, ...search] = req.url.split('?');
+    if (req.method === 'GET' && pathname === '/health') return handleHealth(req, res);
     if (req.method === 'GET' && pathname === '/api/tasks') {
       return handleListTasks(req, res, new URLSearchParams(search.join('?')));
     }
-    if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
-    const taskPath = req.url.match(/^\/api\/tasks\/([^/?]+)$/);
+    if (req.method === 'POST' && pathname === '/api/tasks') return handleAddTask(req, res);
+    const taskPath = pathname.match(/^\/api\/tasks\/([^/]+)$/);
     if (req.method === 'PATCH' && taskPath) return handleUpdateTask(req, res, taskPath[1]);
     if (req.method === 'DELETE' && taskPath) return handleDeleteTask(req, res, taskPath[1]);
-    if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
+    if (req.method === 'GET' && pathname === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });
 }
