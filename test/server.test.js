@@ -252,7 +252,7 @@ test('GET /api/tasks without the parameter lists done and open tasks', async (t)
   assert.deepStrictEqual((await res.json()).map((task) => task.id), [1, 2, 3, 4]);
 });
 
-for (const query of ['done=', 'done', 'done=1', 'done=TRUE', 'done=open', 'done=true&done=no']) {
+for (const query of ['done=', 'done', 'done=1', 'done=TRUE', 'done=open', 'done=true&done=no', 'done=true&done=false', 'done=true&done=true']) {
   test(`GET /api/tasks?${query} answers 400`, async (t) => {
     const { base } = await start(t);
     const res = await fetch(`${base}/api/tasks?${query}`);
