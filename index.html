@@ -14,6 +14,16 @@
     const listUrls = { all: '/api/tasks', open: '/api/tasks?done=false', done: '/api/tasks?done=true' };
     const filterButtons = document.querySelectorAll('[data-filter]');
     let filter = 'all';
+    function actionButton(action, label, url, options) {
+      const button = document.createElement('button');
+      button.dataset.action = action;
+      button.textContent = label;
+      button.addEventListener('click', async () => {
+        await fetch(url, options);
+        load();
+      });
+      return button;
+    }
     let latestLoad = 0;
     async function load() {
       const thisLoad = ++latestLoad;
@@ -27,20 +37,10 @@
         const title = document.createElement('span');
         title.textContent = t.title;
         if (t.done) title.style.textDecoration = 'line-through';
-        const toggle = document.createElement('button');
-        toggle.dataset.action = 'toggle';
-        toggle.textContent = t.done ? 'Reopen' : 'Done';
-        toggle.addEventListener('click', async () => {
-          await fetch(`/api/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ done: !t.done }) });
-          load();
-        });
-        const remove = document.createElement('button');
-        remove.dataset.action = 'delete';
-        remove.textContent = 'Delete';
-        remove.addEventListener('click', async () => {
-          await fetch(`/api/tasks/${t.id}`, { method: 'DELETE' });
-          load();
-        });
+        const url = `/api/tasks/${t.id}`;
+        const toggle = actionButton('toggle', t.done ? 'Reopen' : 'Done', url,
+          { method: 'PATCH', body: JSON.stringify({ done: !t.done }) });
+        const remove = actionButton('delete', 'Delete', url, { method: 'DELETE' });
         li.append(title, ' ', toggle, ' ', remove);
         list.append(li);
       }
