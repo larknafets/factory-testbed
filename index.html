@@ -25,8 +25,12 @@
   <script>
     const listUrls = { all: '/api/tasks', open: '/api/tasks?done=false', done: '/api/tasks?done=true' };
     let filter = 'all';
+    let lastRequest = 0;
     async function load() {
+      const request = ++lastRequest;
       const tasks = await (await fetch(listUrls[filter])).json();
+      // Answers can arrive out of order: only the newest request may fill the list.
+      if (request !== lastRequest) return;
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {

@@ -281,6 +281,15 @@ test('GET / serves a page that reloads with the chosen filter after add, toggle 
   assert.strictEqual(html.match(/\bfilter = /g).length, 2);
 });
 
+test('GET / serves a page that ignores a list answer overtaken by a newer request', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(
+    html,
+    /const request = \+\+lastRequest;\s*const tasks = await [^\n]+;\s*(\/\/[^\n]*\s*)?if \(request !== lastRequest\) return;/,
+  );
+});
+
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
