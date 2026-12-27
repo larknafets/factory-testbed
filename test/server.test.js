@@ -141,3 +141,10 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+test('GET / serves a page that strikes through only done tasks', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<style>\s*\.done \.title \{ text-decoration: line-through; \}\s*<\/style>/);
+  assert.match(html, /li\.classList\.toggle\('done', t\.done\)/);
+});
