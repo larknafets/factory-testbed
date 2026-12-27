@@ -51,6 +51,14 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
 
+for (const body of ['not json', 'null', '{"title":{"toString":1}}']) {
+  test(`POST /api/tasks with body ${body} answers 400`, async (t) => {
+    const { base } = await start(t);
+    const res = await fetch(`${base}/api/tasks`, { method: 'POST', body });
+    assert.strictEqual(res.status, 400);
+  });
+}
+
 function addTask(base, title) {
   return fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
 }
