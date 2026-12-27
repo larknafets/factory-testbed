@@ -260,6 +260,27 @@ for (const query of ['done=', 'done', 'done=1', 'done=TRUE', 'done=open', 'done=
   });
 }
 
+test('GET / serves a filter that uses the done parameter of the list route', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  for (const name of ['all', 'open', 'done']) {
+    assert.match(html, new RegExp(`<input type="radio" name="filter" data-filter="${name}"`));
+  }
+  assert.match(html, /\{ all: '\/api\/tasks', open: '\/api\/tasks\?done=false', done: '\/api\/tasks\?done=true' \}/);
+  assert.match(html, /await fetch\(listUrls\[filter\]\)/);
+  assert.match(html, /filter = option\.dataset\.filter;\s*load\(\);/);
+});
+
+test('GET / serves a page that reloads with the chosen filter after add, toggle and delete', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  for (const method of ['POST', 'PATCH', 'DELETE']) {
+    assert.match(html, new RegExp(`method: '${method}'[^\\n]*\\n(\\s*input\\.value = '';)?\\s*load\\(\\);`));
+  }
+  // Only the initial value and the filter itself set `filter`, so a reload keeps it.
+  assert.strictEqual(html.match(/\bfilter = /g).length, 2);
+});
+
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
