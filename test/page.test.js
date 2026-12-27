@@ -116,3 +116,51 @@ test('a filled list stays when saving or reloading fails', async (t) => {
   assert.strictEqual(brokenReloads, 1);
   await assertListed(page, ['Walk dog']);
 });
+
+const submitTitle = async (page, title) => {
+  page.elements.title.value = title;
+  await page.elements.form.dispatch('submit', { preventDefault() {} });
+};
+
+test('the page says when a task cannot be added, until an add works', async (t) => {
+  const { base } = await start(t);
+  const page = await openPage(base);
+
+  await submitTitle(page, '   ');
+  assert.strictEqual(page.elements.error.textContent, 'The task could not be added.');
+  assert.strictEqual(page.elements.title.value, '   ');
+
+  await submitTitle(page, 'Buy milk');
+  assert.strictEqual(page.elements.error.textContent, '');
+});
+
+test('the page says when the server cannot be reached', async (t) => {
+  const { base } = await start(t);
+  let offline = false;
+  const page = await openPage(base, () => {
+    if (offline) throw new TypeError('fetch failed');
+  });
+  await sleep(200);
+  offline = true;
+
+  await submitTitle(page, 'Buy milk');
+
+  assert.strictEqual(page.elements.error.textContent, 'The task could not be added.');
+  assert.strictEqual(page.elements.title.value, 'Buy milk');
+});
+
+test('the page says when the tasks cannot be loaded', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { base, dataFile } = await start(t);
+  fs.writeFileSync(dataFile, 'not json');
+  const page = await openPage(base);
+  await sleep(200);
+  assert.strictEqual(page.elements.error.textContent, 'The tasks could not be loaded.');
+});
+
+test('the input has a label and a long title wraps', async (t) => {
+  const { base } = await start(t);
+  const { html } = await openPage(base);
+  assert.match(html, /<input id="title"[^>]* aria-label="New task"/);
+  assert.match(html, /li \{ overflow-wrap: anywhere; \}/);
+});

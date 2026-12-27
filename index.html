@@ -1,15 +1,28 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Tasks</title></head>
+<head>
+  <meta charset="utf-8">
+  <title>Tasks</title>
+  <style>li { overflow-wrap: anywhere; }</style>
+</head>
 <body>
   <h1>Tasks</h1>
-  <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
+  <form id="form"><input id="title" placeholder="New task" aria-label="New task" required><button>Add</button></form>
+  <p id="error" role="alert"></p>
   <ul id="list"></ul>
   <script>
+    function showError(message) {
+      document.getElementById('error').textContent = message;
+    }
+    // Rejects when the server cannot be reached or refuses the request.
+    async function request(url, options) {
+      const res = await fetch(url, options);
+      if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+      return res.json();
+    }
     async function load() {
-      const res = await fetch('/api/tasks');
-      if (!res.ok) return;
-      const tasks = await res.json();
+      let tasks;
+      try { tasks = await request('/api/tasks'); } catch { return showError('The tasks could not be loaded.'); }
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
@@ -21,8 +34,12 @@
     document.getElementById('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const input = document.getElementById('title');
-      const res = await fetch('/api/tasks', { method: 'POST', body: JSON.stringify({ title: input.value }) });
-      if (!res.ok) return;
+      showError('');
+      try {
+        await request('/api/tasks', { method: 'POST', body: JSON.stringify({ title: input.value }) });
+      } catch {
+        return showError('The task could not be added.');
+      }
       input.value = '';
       load();
     });
