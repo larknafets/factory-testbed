@@ -1,0 +1,105 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
+
+function element() {
+  const listeners = {};
+  return {
+    children: [],
+    dataset: {},
+    style: {},
+    value: '',
+    textContent: '',
+    set innerHTML(v) { this.children = []; },
+    append(...nodes) { this.children.push(...nodes); },
+    setAttribute() {},
+    addEventListener(type, fn) { listeners[type] = fn; },
+    fire(type) { return listeners[type]({ preventDefault() {} }); },
+  };
+}
+
+const settle = () => new Promise((r) => setImmediate(r));
+
+// Runs the page's script. Every fetch stays pending until the test answers it.
+function openPage() {
+  const filters = ['all', 'open', 'done'].map((name) => Object.assign(element(), { dataset: { filter: name } }));
+  const byId = { list: element(), form: element(), title: element() };
+  const requests = [];
+  vm.runInNewContext(script, {
+    document: {
+      querySelectorAll: () => filters,
+      getElementById: (id) => byId[id],
+      createElement: element,
+    },
+    fetch: (url, options) => new Promise((resolve) => {
+      requests.push({
+        url,
+        options,
+        async answer(body) {
+          resolve({ json: async () => body });
+          await settle();
+        },
+      });
+    }),
+  });
+  const rows = () => byId.list.children.filter((c) => typeof c !== 'string');
+  return {
+    requests,
+    form: byId.form,
+    filter: (name) => filters.find((f) => f.dataset.filter === name).fire('click'),
+    titles: () => rows().map((li) => li.children[0].textContent),
+    control: (action) => rows()[0].children.find((c) => c.dataset?.action === action),
+  };
+}
+
+const openTask = { id: 1, title: 'open one', done: false };
+const doneTask = { id: 2, title: 'done one', done: true };
+
+test('an older list response does not overwrite the selected filter', async () => {
+  const page = openPage();
+  page.filter('open');
+  page.filter('done');
+  const [all, open, done] = page.requests;
+  await done.answer([doneTask]);
+  await open.answer([openTask]);
+  await all.answer([openTask, doneTask]);
+  assert.deepStrictEqual(page.titles(), ['done one']);
+});
+
+const changes = {
+  adding: (page) => page.form.fire('submit'),
+  toggling: (page) => page.control('toggle').fire('click'),
+  deleting: (page) => page.control('delete').fire('click'),
+};
+
+for (const [name, change] of Object.entries(changes)) {
+  test(`the reload after ${name} does not overwrite a filter selected meanwhile`, async () => {
+    const page = openPage();
+    await page.requests[0].answer([openTask]);
+    change(page);
+    await page.requests[1].answer({});
+    const reload = page.requests[2];
+    page.filter('done');
+    await page.requests[3].answer([doneTask]);
+    await reload.answer([openTask]);
+    assert.deepStrictEqual(page.titles(), ['done one']);
+  });
+
+  test(`${name} while another filter is selected reloads that filter`, async () => {
+    const page = openPage();
+    await page.requests[0].answer([openTask]);
+    change(page);
+    page.filter('done');
+    await page.requests[1].answer({});
+    const [, , clicked, reload] = page.requests;
+    assert.strictEqual(reload.url, '/api/tasks?done=true');
+    await reload.answer([doneTask]);
+    await clicked.answer([openTask]);
+    assert.deepStrictEqual(page.titles(), ['done one']);
+  });
+}

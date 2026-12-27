@@ -14,8 +14,12 @@
     const listUrls = { all: '/api/tasks', open: '/api/tasks?done=false', done: '/api/tasks?done=true' };
     const filterButtons = document.querySelectorAll('[data-filter]');
     let filter = 'all';
+    let latestLoad = 0;
     async function load() {
+      const thisLoad = ++latestLoad;
       const tasks = await (await fetch(listUrls[filter])).json();
+      // A newer load was started meanwhile, so this answer is out of date.
+      if (thisLoad !== latestLoad) return;
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
