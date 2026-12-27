@@ -153,3 +153,40 @@ test('deleting a task keeps the ids of the others', async (t) => {
   const res = await fetch(`${base}/api/tasks`);
   assert.deepStrictEqual((await res.json()).map((task) => task.id), [1, 3]);
 });
+
+test('the id of a deleted task is not given to a new task', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'a');
+  await addTask(base, 'b');
+  await deleteTask(base, 2);
+  const res = await addTask(base, 'c');
+  assert.strictEqual((await res.json()).id, 3);
+});
+
+test('a used id stays used after a restart', async (t) => {
+  const dataFile = tempDataFile();
+  const first = await start(t, dataFile);
+  await addTask(first.base, 'a');
+  await deleteTask(first.base, 1);
+  const second = await start(t, dataFile);
+  const res = await addTask(second.base, 'b');
+  assert.strictEqual((await res.json()).id, 2);
+});
+
+test('a deletion survives a restart', async (t) => {
+  const dataFile = tempDataFile();
+  const first = await start(t, dataFile);
+  await addTask(first.base, 'a');
+  await deleteTask(first.base, 1);
+  const second = await start(t, dataFile);
+  const res = await fetch(`${second.base}/api/tasks`);
+  assert.deepStrictEqual(await res.json(), []);
+});
+
+test('a task added to a plain-array data file gets the next id', async (t) => {
+  const dataFile = tempDataFile();
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 4, title: 'Old' }]));
+  const { base } = await start(t, dataFile);
+  const res = await addTask(base, 'New');
+  assert.strictEqual((await res.json()).id, 5);
+});
