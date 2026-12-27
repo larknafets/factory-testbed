@@ -8,16 +8,19 @@ function send(res, status, body) {
 }
 
 function createServer(dataFile) {
-  function readTasks() {
-    let tasks;
-    try { tasks = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+  // The data file holds `{ lastId, tasks }`, `lastId` being the highest id ever used.
+  function readData() {
+    let data;
+    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return { lastId: 0, tasks: [] }; }
+    // Files in the previous format are a plain array of tasks.
+    if (Array.isArray(data)) data = { lastId: data.reduce((m, t) => Math.max(m, t.id), 0), tasks: data };
     // Files written before the flag existed have tasks without `done`.
-    return tasks.map((task) => ({ ...task, done: task.done === true }));
+    return { ...data, tasks: data.tasks.map((task) => ({ ...task, done: task.done === true })) };
   }
 
-  function writeTasks(tasks) {
+  function writeData(data) {
     fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-    fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+    fs.writeFileSync(dataFile, JSON.stringify(data, null, 2));
   }
 
   function handleHealth(req, res) {
@@ -25,7 +28,7 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res) {
-    send(res, 200, readTasks());
+    send(res, 200, readData().tasks);
   }
 
   function handleAddTask(req, res) {
@@ -35,10 +38,11 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title, done: false };
-      tasks.push(task);
-      writeTasks(tasks);
+      const data = readData();
+      data.lastId += 1;
+      const task = { id: data.lastId, title, done: false };
+      data.tasks.push(task);
+      writeData(data);
       send(res, 201, task);
     });
   }
@@ -49,22 +53,22 @@ function createServer(dataFile) {
     req.on('end', () => {
       let done;
       try { done = JSON.parse(raw).done; } catch { done = undefined; }
-      const tasks = readTasks();
-      const task = tasks.find((t) => String(t.id) === id);
+      const data = readData();
+      const task = data.tasks.find((t) => String(t.id) === id);
       if (!task) return send(res, 404, { error: 'not found' });
       if (typeof done !== 'boolean') return send(res, 400, { error: 'done must be true or false' });
       task.done = done;
-      writeTasks(tasks);
+      writeData(data);
       send(res, 200, task);
     });
   }
 
   function handleDeleteTask(req, res, id) {
-    const tasks = readTasks();
-    const index = tasks.findIndex((t) => String(t.id) === id);
+    const data = readData();
+    const index = data.tasks.findIndex((t) => String(t.id) === id);
     if (index === -1) return send(res, 404, { error: 'not found' });
-    tasks.splice(index, 1);
-    writeTasks(tasks);
+    data.tasks.splice(index, 1);
+    writeData(data);
     res.writeHead(204);
     res.end();
   }

@@ -153,6 +153,15 @@ test('DELETE /api/tasks/<id> answers 404 for an unknown id', async (t) => {
   assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: false }]);
 });
 
+test('POST /api/tasks does not reuse the id of the deleted highest task', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'Buy milk');
+  await addTask(base, 'Buy bread');
+  await deleteTask(base, 2);
+  const res = await addTask(base, 'Buy eggs');
+  assert.deepStrictEqual(await res.json(), { id: 3, title: 'Buy eggs', done: false });
+});
+
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
