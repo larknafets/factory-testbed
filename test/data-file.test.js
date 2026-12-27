@@ -32,6 +32,18 @@ for (const content of ['{}', 'null', '"tasks"', '{"id":1,"title":"Walk dog"}']) 
     assertGetAndPostRefuseDataFile(t, content));
 }
 
+// Guards against reading every error as "no file yet". A directory fails to be
+// read even for root, unlike a file without read permission.
+test('a data file that cannot be read answers 500 and is left as it is', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { base, dataFile } = await start(t);
+  fs.mkdirSync(dataFile);
+  assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
+  assert.strictEqual((await postTask(base, 'Buy milk')).status, 500);
+  assert.deepStrictEqual(fs.readdirSync(dataFile), []);
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+});
+
 // Serves the data file from a process that may not write files beyond one
 // block, so a longer write stops partway, as it does on a full disk. Node
 // reports that as an error only when SIGXFSZ does not kill it first.
