@@ -24,6 +24,10 @@ function patchTask(base, id, body) {
   return fetch(`${base}/api/tasks/${id}`, { method: 'PATCH', body });
 }
 
+function deleteTask(base, id) {
+  return fetch(`${base}/api/tasks/${id}`, { method: 'DELETE' });
+}
+
 async function listTasks(base) {
   return (await fetch(`${base}/api/tasks`)).json();
 }
@@ -126,6 +130,20 @@ for (const [name, body] of [
     assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: true }]);
   });
 }
+
+test('DELETE /api/tasks/<id> removes only that task and keeps the other ids', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'Buy milk');
+  await addTask(base, 'Buy bread');
+  await addTask(base, 'Buy eggs');
+  const res = await deleteTask(base, 2);
+  assert.strictEqual(res.status, 204);
+  assert.strictEqual(await res.text(), '');
+  assert.deepStrictEqual(await listTasks(base), [
+    { id: 1, title: 'Buy milk', done: false },
+    { id: 3, title: 'Buy eggs', done: false },
+  ]);
+});
 
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
