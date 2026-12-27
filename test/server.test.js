@@ -56,3 +56,11 @@ test('GET / lists the task titles', async (t) => {
   assert.match(html, /createElement\('li'\)/);
   assert.match(html, /\.textContent = \w+\.title/);
 });
+
+test('GET / has a form that adds a task', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<form id="form"><input id="title"[^>]*><button>Add<\/button><\/form>/);
+  assert.match(html, /getElementById\('form'\)\.addEventListener\('submit'/);
+  assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST', body: JSON\.stringify\(\{ title: input\.value \}\) \}\)/);
+});
