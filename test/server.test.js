@@ -121,6 +121,18 @@ async function page(t) {
   return (await fetch(`${base}/`)).text();
 }
 
+test('the page gives each task a toggle control', async (t) => {
+  const html = await page(t);
+  assert.match(html, /actionButton\('toggle'/);
+  assert.match(html, /dataset\.action = action/);
+});
+
+test('the page gives each task a delete control', async (t) => {
+  const html = await page(t);
+  assert.match(html, /actionButton\('delete'/);
+  assert.match(html, /dataset\.action = action/);
+});
+
 test('the page shows a done task struck through', async (t) => {
   assert.match(await page(t), /if \(t\.done\) title\.style\.textDecoration = 'line-through'/);
 });
