@@ -16,7 +16,9 @@ function createServer(dataFile) {
       if (e.code === 'ENOENT') return [];
       throw e;
     }
-    return JSON.parse(raw);
+    const tasks = JSON.parse(raw);
+    if (!Array.isArray(tasks)) throw new Error(`${dataFile} does not hold a JSON array`);
+    return tasks;
   }
 
   function sendServerError(res, error) {

@@ -24,3 +24,8 @@ test('a truncated data file answers 500 and is left as it is', (t) =>
   assertRefused(t, '[{"id":1,"title":"Walk dog"},{"id":2,"ti'));
 
 test('a zero-byte data file answers 500 and is left as it is', (t) => assertRefused(t, ''));
+
+for (const content of ['{}', 'null', '"tasks"', '{"id":1,"title":"Walk dog"}']) {
+  test(`a data file holding ${content} answers 500 and is left as it is`, (t) =>
+    assertRefused(t, content));
+}
