@@ -1,6 +1,11 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Tasks</title></head>
+<head>
+  <meta charset="utf-8"><title>Tasks</title>
+  <style>
+    .done .title { text-decoration: line-through; }
+  </style>
+</head>
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
@@ -15,6 +20,7 @@
       list.innerHTML = '';
       for (const t of tasks) {
         const li = document.getElementById('task').content.firstElementChild.cloneNode(true);
+        li.classList.toggle('done', t.done);
         li.querySelector('.title').textContent = t.title;
         const toggle = li.querySelector('[data-action="toggle"]');
         toggle.checked = t.done;
