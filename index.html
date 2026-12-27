@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Tasks</title></head>
+<head><meta charset="utf-8"><title>Tasks</title>
+  <style>li { overflow-wrap: anywhere; }</style>
+</head>
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
@@ -9,17 +11,29 @@
     <button type="button" data-filter="open" aria-pressed="false">Open</button>
     <button type="button" data-filter="done" aria-pressed="false">Done</button>
   </p>
+  <p id="error" role="alert"></p>
   <ul id="list"></ul>
   <script>
     const listUrls = { all: '/api/tasks', open: '/api/tasks?done=false', done: '/api/tasks?done=true' };
     const filterButtons = document.querySelectorAll('[data-filter]');
     let filter = 'all';
+    function showError(message) {
+      document.getElementById('error').textContent = message;
+    }
+    // Sends a change and says so if the server did not accept it.
+    async function save(url, options) {
+      showError('');
+      let ok = false;
+      try { ok = (await fetch(url, options)).ok; } catch {}
+      if (!ok) showError('Could not save the change.');
+      return ok;
+    }
     function actionButton(action, label, url, options) {
       const button = document.createElement('button');
       button.dataset.action = action;
       button.textContent = label;
       button.addEventListener('click', async () => {
-        await fetch(url, options);
+        await save(url, options);
         load();
       });
       return button;
@@ -27,11 +41,16 @@
     let latestLoad = 0;
     async function load() {
       const thisLoad = ++latestLoad;
-      const tasks = await (await fetch(listUrls[filter])).json();
+      let tasks;
+      try {
+        const res = await fetch(listUrls[filter]);
+        if (res.ok) tasks = await res.json();
+      } catch {}
       // A newer load was started meanwhile, so this answer is out of date.
       if (thisLoad !== latestLoad) return;
       const list = document.getElementById('list');
       list.innerHTML = '';
+      if (!tasks) return showError('Could not load the tasks.');
       for (const t of tasks) {
         const li = document.createElement('li');
         const title = document.createElement('span');
@@ -49,14 +68,15 @@
       button.addEventListener('click', () => {
         filter = button.dataset.filter;
         for (const b of filterButtons) b.setAttribute('aria-pressed', String(b === button));
+        showError('');
         load();
       });
     }
     document.getElementById('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const input = document.getElementById('title');
-      await fetch('/api/tasks', { method: 'POST', body: JSON.stringify({ title: input.value }) });
-      input.value = '';
+      const saved = await save('/api/tasks', { method: 'POST', body: JSON.stringify({ title: input.value }) });
+      if (saved) input.value = '';
       load();
     });
     load();

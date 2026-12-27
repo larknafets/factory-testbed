@@ -28,7 +28,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 // Runs the page's script. Every fetch stays pending until the test answers it.
 function openPage() {
   const filters = ['all', 'open', 'done'].map((name) => Object.assign(element(), { dataset: { filter: name } }));
-  const byId = { list: element(), form: element(), title: element() };
+  const byId = { list: element(), form: element(), title: element(), error: element() };
   const requests = [];
   vm.runInNewContext(script, {
     document: {
@@ -36,12 +36,17 @@ function openPage() {
       getElementById: (id) => byId[id],
       createElement: element,
     },
-    fetch: (url, options) => new Promise((resolve) => {
+    fetch: (url, options) => new Promise((resolve, reject) => {
       requests.push({
         url,
         options,
-        async answer(body) {
-          resolve({ json: async () => body });
+        async answer(body, status = 200) {
+          resolve({ ok: status < 300, status, json: async () => body });
+          await settle();
+        },
+        // The server cannot be reached.
+        async fail() {
+          reject(new TypeError('fetch failed'));
           await settle();
         },
       });
@@ -51,6 +56,8 @@ function openPage() {
   return {
     requests,
     form: byId.form,
+    input: byId.title,
+    error: () => byId.error.textContent,
     filter: (name) => filters.find((f) => f.dataset.filter === name).fire('click'),
     titles: () => rows().map((li) => li.children[0].textContent),
     control: (action) => rows()[0].children.find((c) => c.dataset?.action === action),
@@ -129,4 +136,55 @@ test('the delete control deletes its task and reloads the list', async () => {
   assert.strictEqual(remove.options.method, 'DELETE');
   await remove.answer({});
   assert.strictEqual(page.requests[2].url, '/api/tasks');
+});
+
+const failures = {
+  'an error answer': (request) => request.answer({ error: 'internal error' }, 500),
+  'no answer': (request) => request.fail(),
+};
+
+for (const [name, fail] of Object.entries(failures)) {
+  test(`loading the list with ${name} shows a message instead of old tasks`, async () => {
+    const page = openPage();
+    await page.requests[0].answer([openTask]);
+    page.filter('done');
+    await fail(page.requests[1]);
+    assert.deepStrictEqual(page.titles(), []);
+    assert.strictEqual(page.error(), 'Could not load the tasks.');
+    page.filter('all');
+    assert.strictEqual(page.error(), '');
+  });
+
+  test(`adding with ${name} shows a message and keeps the input`, async () => {
+    const page = openPage();
+    await page.requests[0].answer([]);
+    page.input.value = 'Buy milk';
+    page.form.fire('submit');
+    await fail(page.requests[1]);
+    await page.requests[2].answer([]);
+    assert.strictEqual(page.input.value, 'Buy milk');
+    assert.strictEqual(page.error(), 'Could not save the change.');
+  });
+
+  for (const action of ['toggle', 'delete']) {
+    test(`the ${action} control with ${name} shows a message and reloads the list`, async () => {
+      const page = openPage();
+      await page.requests[0].answer([openTask]);
+      page.control(action).fire('click');
+      await fail(page.requests[1]);
+      await page.requests[2].answer([openTask]);
+      assert.deepStrictEqual(page.titles(), ['open one']);
+      assert.strictEqual(page.error(), 'Could not save the change.');
+    });
+  }
+}
+
+test('a failed out-of-date list request shows no message', async () => {
+  const page = openPage();
+  page.filter('done');
+  const [all, done] = page.requests;
+  await done.answer([doneTask]);
+  await all.fail();
+  assert.deepStrictEqual(page.titles(), ['done one']);
+  assert.strictEqual(page.error(), '');
 });
