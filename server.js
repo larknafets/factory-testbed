@@ -7,6 +7,12 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+function readBody(req, onBody) {
+  let raw = '';
+  req.on('data', (c) => (raw += c));
+  req.on('end', () => onBody(raw));
+}
+
 function createServer(dataFile) {
   // The data file holds `{ lastId, tasks }`, `lastId` being the highest id ever used.
   function readData() {
@@ -36,9 +42,7 @@ function createServer(dataFile) {
   }
 
   function handleAddTask(req, res) {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    readBody(req, (raw) => {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
@@ -52,9 +56,7 @@ function createServer(dataFile) {
   }
 
   function handleUpdateTask(req, res, id) {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    readBody(req, (raw) => {
       let done;
       try { done = JSON.parse(raw).done; } catch { done = undefined; }
       const data = readData();
