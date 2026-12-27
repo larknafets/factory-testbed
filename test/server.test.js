@@ -5,12 +5,23 @@ const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
 
-async function start(t) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+function newDataFile() {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+}
+
+async function start(t, dataFile = newDataFile()) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
   return { base: `http://127.0.0.1:${server.address().port}` };
+}
+
+function addTask(base, title) {
+  return fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
+}
+
+async function listTasks(base) {
+  return (await fetch(`${base}/api/tasks`)).json();
 }
 
 test('GET /health answers ok', async (t) => {
@@ -38,6 +49,19 @@ test('POST /api/tasks rejects an empty title', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: '  ' }) });
   assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks answers a new task as not done', async (t) => {
+  const { base } = await start(t);
+  const res = await addTask(base, 'Buy milk');
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk', done: false });
+});
+
+test('GET /api/tasks lists a stored task without the flag as not done', async (t) => {
+  const dataFile = newDataFile();
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 1, title: 'Buy milk' }]));
+  const { base } = await start(t, dataFile);
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: false }]);
 });
 
 test('GET / serves the HTML page', async (t) => {
