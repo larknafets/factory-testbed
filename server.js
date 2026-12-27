@@ -21,6 +21,20 @@ function createServer(dataFile) {
     return tasks;
   }
 
+  // Renaming a complete file over the data file is atomic, so a write that
+  // fails partway cannot truncate the stored tasks.
+  function writeTasks(tasks) {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    const tempFile = `${dataFile}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tempFile, JSON.stringify(tasks, null, 2));
+      fs.renameSync(tempFile, dataFile);
+    } catch (e) {
+      fs.rmSync(tempFile, { force: true });
+      throw e;
+    }
+  }
+
   function sendServerError(res, error) {
     console.error(error);
     send(res, 500, { error: 'internal error' });
@@ -48,8 +62,7 @@ function createServer(dataFile) {
         const tasks = readTasks();
         const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
         tasks.push(task);
-        fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-        fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+        writeTasks(tasks);
         send(res, 201, task);
       } catch (e) {
         sendServerError(res, e);
