@@ -34,9 +34,15 @@ test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
   assert.deepStrictEqual(list.map((t) => t.title), ['Buy milk']);
 });
 
-test('POST /api/tasks rejects an empty title', async (t) => {
+test('POST /api/tasks rejects a blank title', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: '  ' }) });
+  assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks rejects a missing title', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({}) });
   assert.strictEqual(res.status, 400);
 });
 
