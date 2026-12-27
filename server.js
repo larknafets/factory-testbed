@@ -22,6 +22,27 @@ function createServer(dataFile) {
     send(res, 200, readTasks());
   }
 
+  function writeTasks(tasks) {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+  }
+
+  function handleSetTaskDone(req, res, id) {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      let done;
+      try { done = JSON.parse(raw)?.done; } catch { done = undefined; }
+      if (typeof done !== 'boolean') return send(res, 400, { error: 'done must be a boolean' });
+      const tasks = readTasks();
+      const task = tasks.find((t) => t.id === id);
+      if (!task) return send(res, 404, { error: 'not found' });
+      task.done = done;
+      writeTasks(tasks);
+      send(res, 200, task);
+    });
+  }
+
   function handleAddTask(req, res) {
     let raw = '';
     req.on('data', (c) => (raw += c));
@@ -32,8 +53,7 @@ function createServer(dataFile) {
       const tasks = readTasks();
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title, done: false };
       tasks.push(task);
-      fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-      fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+      writeTasks(tasks);
       send(res, 201, task);
     });
   }
@@ -47,6 +67,8 @@ function createServer(dataFile) {
     if (req.method === 'GET' && req.url === '/health') return handleHealth(req, res);
     if (req.method === 'GET' && req.url === '/api/tasks') return handleListTasks(req, res);
     if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
+    const taskId = req.url.match(/^\/api\/tasks\/(\d+)$/);
+    if (req.method === 'PATCH' && taskId) return handleSetTaskDone(req, res, Number(taskId[1]));
     if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });

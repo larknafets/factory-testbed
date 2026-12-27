@@ -68,3 +68,42 @@ test('a task stored without done counts as not done', async (t) => {
   const res = await fetch(`${base}/api/tasks`);
   assert.deepStrictEqual(await res.json(), [{ id: 1, title: 'Old', done: false }]);
 });
+
+function patchTask(base, id, body) {
+  return fetch(`${base}/api/tasks/${id}`, { method: 'PATCH', body });
+}
+
+for (const done of [true, false]) {
+  test(`PATCH /api/tasks/<id> sets done to ${done}`, async (t) => {
+    const { base } = await start(t);
+    await addTask(base, 'Buy milk');
+    const res = await patchTask(base, 1, JSON.stringify({ done }));
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk', done });
+  });
+}
+
+test('the done flag survives a restart', async (t) => {
+  const dataFile = tempDataFile();
+  const first = await start(t, dataFile);
+  await addTask(first.base, 'Buy milk');
+  await patchTask(first.base, 1, JSON.stringify({ done: true }));
+  const second = await start(t, dataFile);
+  const res = await fetch(`${second.base}/api/tasks`);
+  assert.deepStrictEqual(await res.json(), [{ id: 1, title: 'Buy milk', done: true }]);
+});
+
+test('PATCH /api/tasks/<id> with an unknown id answers 404', async (t) => {
+  const { base } = await start(t);
+  const res = await patchTask(base, 99, JSON.stringify({ done: true }));
+  assert.strictEqual(res.status, 404);
+});
+
+for (const body of ['{"done":"true"}', '{}', 'null', 'not json']) {
+  test(`PATCH /api/tasks/<id> with body ${body} answers 400`, async (t) => {
+    const { base } = await start(t);
+    await addTask(base, 'Buy milk');
+    const res = await patchTask(base, 1, body);
+    assert.strictEqual(res.status, 400);
+  });
+}
