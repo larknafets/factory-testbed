@@ -17,9 +17,14 @@ function readBody(req, onBody) {
 
 function createServer(dataFile) {
   // The data file holds `{ lastId, tasks }`, `lastId` being the highest id ever used.
+  // Only a missing file counts as an empty list: a damaged one throws, so that no write replaces it.
   function readData() {
-    let data;
-    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return { lastId: 0, tasks: [] }; }
+    let raw;
+    try { raw = fs.readFileSync(dataFile, 'utf8'); } catch (error) {
+      if (error.code === 'ENOENT') return { lastId: 0, tasks: [] };
+      throw error;
+    }
+    let data = JSON.parse(raw);
     // Files in the previous format are a plain array of tasks.
     if (Array.isArray(data)) data = { lastId: data.reduce((m, t) => Math.max(m, t.id), 0), tasks: data };
     // Files written before the flag existed have tasks without `done`.
@@ -31,6 +36,15 @@ function createServer(dataFile) {
     fs.writeFileSync(dataFile, JSON.stringify(data, null, 2));
   }
 
+  function withData(res, onData) {
+    let data;
+    try { data = readData(); } catch (error) {
+      console.error(`cannot read ${dataFile}: ${error.message}`);
+      return send(res, 500, { error: 'the task data cannot be read' });
+    }
+    onData(data);
+  }
+
   function handleHealth(req, res) {
     send(res, 200, { status: 'ok' });
   }
@@ -40,7 +54,9 @@ function createServer(dataFile) {
     if (done.length > 1 || done.some((value) => value !== 'true' && value !== 'false')) {
       return send(res, 400, invalidDone);
     }
-    send(res, 200, readData().tasks.filter((t) => done.every((value) => value === String(t.done))));
+    withData(res, ({ tasks }) => {
+      send(res, 200, tasks.filter((t) => done.every((value) => value === String(t.done))));
+    });
   }
 
   function handleAddTask(req, res) {
@@ -48,12 +64,13 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      const data = readData();
-      data.lastId += 1;
-      const task = { id: data.lastId, title, done: false };
-      data.tasks.push(task);
-      writeData(data);
-      send(res, 201, task);
+      withData(res, (data) => {
+        data.lastId += 1;
+        const task = { id: data.lastId, title, done: false };
+        data.tasks.push(task);
+        writeData(data);
+        send(res, 201, task);
+      });
     });
   }
 
@@ -61,24 +78,26 @@ function createServer(dataFile) {
     readBody(req, (raw) => {
       let done;
       try { done = JSON.parse(raw).done; } catch { done = undefined; }
-      const data = readData();
-      const task = data.tasks.find((t) => String(t.id) === id);
-      if (!task) return send(res, 404, { error: 'not found' });
-      if (typeof done !== 'boolean') return send(res, 400, invalidDone);
-      task.done = done;
-      writeData(data);
-      send(res, 200, task);
+      withData(res, (data) => {
+        const task = data.tasks.find((t) => String(t.id) === id);
+        if (!task) return send(res, 404, { error: 'not found' });
+        if (typeof done !== 'boolean') return send(res, 400, invalidDone);
+        task.done = done;
+        writeData(data);
+        send(res, 200, task);
+      });
     });
   }
 
   function handleDeleteTask(req, res, id) {
-    const data = readData();
-    const index = data.tasks.findIndex((t) => String(t.id) === id);
-    if (index === -1) return send(res, 404, { error: 'not found' });
-    data.tasks.splice(index, 1);
-    writeData(data);
-    res.writeHead(204);
-    res.end();
+    withData(res, (data) => {
+      const index = data.tasks.findIndex((t) => String(t.id) === id);
+      if (index === -1) return send(res, 404, { error: 'not found' });
+      data.tasks.splice(index, 1);
+      writeData(data);
+      res.writeHead(204);
+      res.end();
+    });
   }
 
   function handleIndex(req, res) {

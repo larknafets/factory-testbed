@@ -214,6 +214,39 @@ test('a deletion survives a restart of the server', async (t) => {
   assert.deepStrictEqual(await listTasks(after.base), [{ id: 2, title: 'Buy bread', done: false }]);
 });
 
+for (const [name, request] of [
+  ['GET /api/tasks', (base) => fetch(`${base}/api/tasks`)],
+  ['POST /api/tasks', (base) => addTask(base, 'Buy eggs')],
+  ['PATCH /api/tasks/<id>', (base) => patchTask(base, 1, '{"done": true}')],
+  ['DELETE /api/tasks/<id>', (base) => deleteTask(base, 1)],
+]) {
+  test(`${name} answers 500 and keeps a data file that was cut off before a restart`, async (t) => {
+    const dataFile = newDataFile();
+    const before = await start(t, dataFile);
+    await addTask(before.base, 'Buy milk');
+    await addTask(before.base, 'Buy bread');
+    const cutOff = fs.readFileSync(dataFile, 'utf8').slice(0, -10);
+    fs.writeFileSync(dataFile, cutOff);
+    const after = await start(t, dataFile);
+    t.mock.method(console, 'error', () => {});
+    const res = await request(after.base);
+    assert.strictEqual(res.status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), cutOff);
+  });
+}
+
+for (const [name, content] of [['empty', ''], ['null', 'null'], ['without tasks', '{}']]) {
+  test(`POST /api/tasks answers 500 and keeps a data file that is ${name}`, async (t) => {
+    const dataFile = newDataFile();
+    fs.writeFileSync(dataFile, content);
+    const { base } = await start(t, dataFile);
+    t.mock.method(console, 'error', () => {});
+    const res = await addTask(base, 'Buy milk');
+    assert.strictEqual(res.status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+  });
+}
+
 const previousFormat = [
   { id: 7, title: 'Buy milk', done: true },
   { id: 3, title: 'Buy bread', done: false },
