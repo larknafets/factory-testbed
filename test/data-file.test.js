@@ -63,5 +63,12 @@ test('a write that fails partway answers 500 and keeps the stored tasks', async 
   assert.strictEqual((await fetch(`${base}/health`)).status, 200);
 });
 
-test('a data file with an entry that is not a task does not crash the server on POST', (t) =>
-  assertPostRefusesDataFile(t, '[null]'));
+for (const content of [
+  '[null]', '[1]', '[{}]', '["a"]',
+  '[{"title":"Walk dog"}]', '[{"id":"1","title":"Walk dog"}]', '[{"id":1.5,"title":"Walk dog"}]',
+  '[{"id":1}]', '[{"id":1,"title":2}]',
+  '[{"id":1,"title":"Walk dog"},null]',
+]) {
+  test(`a data file holding ${content} answers 500 and is left as it is`, (t) =>
+    assertGetAndPostRefuseDataFile(t, content));
+}

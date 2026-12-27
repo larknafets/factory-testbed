@@ -7,6 +7,10 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+const isTask = (entry) =>
+  entry !== null && typeof entry === 'object' &&
+  Number.isInteger(entry.id) && typeof entry.title === 'string';
+
 function createServer(dataFile) {
   function readTasks() {
     let raw;
@@ -17,7 +21,9 @@ function createServer(dataFile) {
       throw e;
     }
     const tasks = JSON.parse(raw);
-    if (!Array.isArray(tasks)) throw new Error(`${dataFile} does not hold a JSON array`);
+    if (!Array.isArray(tasks) || !tasks.every(isTask)) {
+      throw new Error(`${dataFile} does not hold a JSON array of tasks`);
+    }
     return tasks;
   }
 
