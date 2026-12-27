@@ -253,3 +253,63 @@ test('the page keeps the selected filter after adding, toggling and deleting', a
   assert.strictEqual(html.match(/\bfilter = /g).length, 2);
   assert.doesNotMatch(html, /location\.reload/);
 });
+
+const truncated = '{\n  "lastId": 1,\n  "tasks": [\n    {\n      "id": 1,';
+
+async function startWithFile(t, content) {
+  const dataFile = tempDataFile();
+  fs.writeFileSync(dataFile, content);
+  const { base } = await start(t, dataFile);
+  return { base, dataFile };
+}
+
+test('GET /api/tasks on a truncated data file answers 500', async (t) => {
+  const { base, dataFile } = await startWithFile(t, truncated);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 500);
+  assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), truncated);
+});
+
+test('POST /api/tasks on a truncated data file answers 500 and keeps the file', async (t) => {
+  const { base, dataFile } = await startWithFile(t, truncated);
+  const res = await addTask(base, 'Buy milk');
+  assert.strictEqual(res.status, 500);
+  assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), truncated);
+});
+
+for (const [method, body] of [['PATCH', '{"done":true}'], ['DELETE', undefined]]) {
+  test(`${method} /api/tasks/<id> on a truncated data file answers 500 and keeps the file`, async (t) => {
+    const { base, dataFile } = await startWithFile(t, truncated);
+    const res = await fetch(`${base}/api/tasks/1`, { method, body });
+    assert.strictEqual(res.status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), truncated);
+  });
+}
+
+test('POST /api/tasks on a 0-byte data file answers 500 and keeps the file', async (t) => {
+  const { base, dataFile } = await startWithFile(t, '');
+  const res = await addTask(base, 'Buy milk');
+  assert.strictEqual(res.status, 500);
+  assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), '');
+});
+
+test('the server keeps serving after a failed request', async (t) => {
+  const { base } = await startWithFile(t, truncated);
+  await addTask(base, 'Buy milk');
+  const res = await fetch(`${base}/health`);
+  assert.strictEqual(res.status, 200);
+});
+
+test('adding works again once a truncated data file is repaired', async (t) => {
+  const { base, dataFile } = await startWithFile(t, truncated);
+  await addTask(base, 'lost');
+  fs.writeFileSync(dataFile, JSON.stringify({ lastId: 1, tasks: [] }));
+  const res = await addTask(base, 'Buy milk');
+  assert.strictEqual((await res.json()).id, 2);
+});
+
+test('GET /api/tasks on a missing data file lists no tasks', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.deepStrictEqual(await res.json(), []);
+});

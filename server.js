@@ -7,12 +7,23 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+function sendFailure(res, err) {
+  console.error(err);
+  send(res, 500, { error: 'internal error' });
+}
+
 function createServer(dataFile) {
   // The file holds { lastId, tasks }. lastId is the highest id ever given out,
   // so a deleted id is not reused. Older files are a plain array of tasks.
   function readData() {
     let data;
-    try { data = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { data = []; }
+    try {
+      data = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+    } catch (err) {
+      // Only a missing file is an empty list. Anything else must not be overwritten.
+      if (err.code !== 'ENOENT') throw err;
+      data = [];
+    }
     if (Array.isArray(data)) data = { lastId: data.reduce((m, t) => Math.max(m, t.id), 0), tasks: data };
     return { lastId: data.lastId, tasks: data.tasks.map((t) => ({ ...t, done: t.done === true })) };
   }
@@ -36,18 +47,19 @@ function createServer(dataFile) {
   }
 
   // Calls back with the parsed request body, or undefined if it is not JSON.
-  function readJsonBody(req, callback) {
+  function readJsonBody(req, res, callback) {
     let raw = '';
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
       let body;
       try { body = JSON.parse(raw); } catch { body = undefined; }
-      callback(body);
+      // The request listener's try has returned by now, so catch here too.
+      try { callback(body); } catch (err) { sendFailure(res, err); }
     });
   }
 
   function handleSetTaskDone(req, res, id) {
-    readJsonBody(req, (body) => {
+    readJsonBody(req, res, (body) => {
       const done = body?.done;
       if (typeof done !== 'boolean') return send(res, 400, { error: 'done must be a boolean' });
       const data = readData();
@@ -69,7 +81,7 @@ function createServer(dataFile) {
   }
 
   function handleAddTask(req, res) {
-    readJsonBody(req, (body) => {
+    readJsonBody(req, res, (body) => {
       let title;
       // String() throws on an object such as {"toString":1}.
       try { title = String(body?.title || '').trim(); } catch { title = ''; }
@@ -87,7 +99,7 @@ function createServer(dataFile) {
     res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
   }
 
-  return http.createServer((req, res) => {
+  function route(req, res) {
     if (req.method === 'GET' && req.url === '/health') return handleHealth(req, res);
     const [pathname, ...search] = req.url.split('?');
     if (req.method === 'GET' && pathname === '/api/tasks') {
@@ -99,6 +111,10 @@ function createServer(dataFile) {
     if (req.method === 'DELETE' && taskId) return handleDeleteTask(req, res, Number(taskId[1]));
     if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
+  }
+
+  return http.createServer((req, res) => {
+    try { route(req, res); } catch (err) { sendFailure(res, err); }
   });
 }
 
