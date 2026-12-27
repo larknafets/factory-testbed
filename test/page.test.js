@@ -65,7 +65,9 @@ test('the page at / shows the task titles as a list', async (t) => {
 
 test('submitting the form on the page at / adds a task', async (t) => {
   const { base } = await start(t);
+  await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: 'Walk dog' }) });
   const page = await openPage(base);
+  await eventually(() => assert.deepStrictEqual(shownTitles(page), ['Walk dog']));
 
   // The input and a submit button must be inside the form, so a visitor can submit it.
   const form = page.html.match(/<form[^>]*\sid="form"[^>]*>([\s\S]*?)<\/form>/)[1];
@@ -78,6 +80,6 @@ test('submitting the form on the page at / adds a task', async (t) => {
 
   assert.ok(prevented, 'the browser must not navigate away');
   const stored = await (await fetch(`${base}/api/tasks`)).json();
-  assert.deepStrictEqual(stored.map((task) => task.title), ['Buy milk']);
-  await eventually(() => assert.deepStrictEqual(shownTitles(page), ['Buy milk']));
+  assert.deepStrictEqual(stored.map((task) => task.title), ['Walk dog', 'Buy milk']);
+  await eventually(() => assert.deepStrictEqual(shownTitles(page), ['Walk dog', 'Buy milk']));
 });
