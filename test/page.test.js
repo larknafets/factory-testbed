@@ -24,7 +24,7 @@ function element() {
     set innerHTML(html) { this.children = []; },
     append(child) { this.children.push(child); },
     addEventListener(type, listener) { listeners[type] = listener; },
-    dispatch(type) { return listeners[type]({ preventDefault() {} }); },
+    dispatch(type, event) { return listeners[type](event); },
   };
 }
 
@@ -63,7 +63,9 @@ test('the form on the page adds a task that is still listed on the next visit', 
   assert.match(page.html, /<form id="form"><input id="title"[^>]*><button>Add<\/button><\/form>/);
 
   page.elements.title.value = 'Buy milk';
-  await page.elements.form.dispatch('submit');
+  const preventDefault = t.mock.fn();
+  await page.elements.form.dispatch('submit', { preventDefault });
+  assert.strictEqual(preventDefault.mock.callCount(), 1, 'the browser would reload the page');
 
   await assertListed(page, ['Buy milk']);
   assert.strictEqual(page.elements.title.value, '');
