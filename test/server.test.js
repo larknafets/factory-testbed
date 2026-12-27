@@ -113,12 +113,6 @@ async function page(t) {
   return (await fetch(`${base}/`)).text();
 }
 
-test('the page gives each task a toggle control that changes done', async (t) => {
-  const html = await page(t);
-  assert.match(html, /dataset\.action = 'toggle'/);
-  assert.match(html, /method: 'PATCH', body: JSON\.stringify\(\{ done: !t\.done \}\)/);
-});
-
 test('the page shows a done task struck through', async (t) => {
   assert.match(await page(t), /if \(t\.done\) title\.style\.textDecoration = 'line-through'/);
 });
@@ -189,12 +183,6 @@ test('a task added to a plain-array data file gets the next id', async (t) => {
   const { base } = await start(t, dataFile);
   const res = await addTask(base, 'New');
   assert.strictEqual((await res.json()).id, 5);
-});
-
-test('the page gives each task a delete control that deletes it', async (t) => {
-  const html = await page(t);
-  assert.match(html, /dataset\.action = 'delete'/);
-  assert.match(html, /fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{ method: 'DELETE' \}\)/);
 });
 
 // Tasks 1 and 3 are done, 2 and 4 are open.

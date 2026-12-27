@@ -103,3 +103,30 @@ for (const [name, change] of Object.entries(changes)) {
     assert.deepStrictEqual(page.titles(), ['done one']);
   });
 }
+
+for (const [task, done] of [[openTask, true], [doneTask, false]]) {
+  test(`the toggle control sets done to ${done} and reloads the list`, async () => {
+    const page = openPage();
+    await page.requests[0].answer([task]);
+    page.control('toggle').fire('click');
+    const patch = page.requests[1];
+    assert.strictEqual(patch.url, `/api/tasks/${task.id}`);
+    assert.strictEqual(patch.options.method, 'PATCH');
+    assert.deepStrictEqual(JSON.parse(patch.options.body), { done });
+    assert.strictEqual(page.control('toggle').textContent, task.done ? 'Reopen' : 'Done');
+    await patch.answer({});
+    assert.strictEqual(page.requests[2].url, '/api/tasks');
+  });
+}
+
+test('the delete control deletes its task and reloads the list', async () => {
+  const page = openPage();
+  await page.requests[0].answer([openTask]);
+  assert.strictEqual(page.control('delete').textContent, 'Delete');
+  page.control('delete').fire('click');
+  const remove = page.requests[1];
+  assert.strictEqual(remove.url, '/api/tasks/1');
+  assert.strictEqual(remove.options.method, 'DELETE');
+  await remove.answer({});
+  assert.strictEqual(page.requests[2].url, '/api/tasks');
+});
