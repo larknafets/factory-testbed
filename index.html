@@ -5,14 +5,23 @@
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
   <ul id="list"></ul>
+  <template id="task">
+    <li><label><input type="checkbox" data-action="toggle"> <span class="title"></span></label></li>
+  </template>
   <script>
     async function load() {
       const tasks = await (await fetch('/api/tasks')).json();
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
-        const li = document.createElement('li');
-        li.textContent = t.title;
+        const li = document.getElementById('task').content.firstElementChild.cloneNode(true);
+        li.querySelector('.title').textContent = t.title;
+        const toggle = li.querySelector('[data-action="toggle"]');
+        toggle.checked = t.done;
+        toggle.addEventListener('change', async () => {
+          await fetch(`/api/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ done: toggle.checked }) });
+          load();
+        });
         list.append(li);
       }
     }

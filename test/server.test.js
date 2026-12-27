@@ -127,6 +127,13 @@ for (const [name, body] of [
   });
 }
 
+test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<template id="task">[^]*<input type="checkbox" data-action="toggle">[^]*<\/template>/);
+  assert.match(html, /fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{\s*method: 'PATCH'/);
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
