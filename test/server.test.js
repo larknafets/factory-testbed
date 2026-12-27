@@ -42,6 +42,12 @@ test('POST /api/tasks rejects an empty title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+test('POST /api/tasks rejects a missing title', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({}) });
+  assert.strictEqual(res.status, 400);
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
