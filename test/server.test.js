@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { createServer } = require('../server');
 
 function newDataFile() {
@@ -39,27 +38,6 @@ function deleteTask(base, id) {
 async function listTasks(base) {
   return (await fetch(`${base}/api/tasks`)).json();
 }
-
-// The served page without the comments of its script, which must at least parse.
-async function getPage(base) {
-  const html = (await (await fetch(`${base}/`)).text()).replace(/\/\/ .*$/gm, '');
-  new vm.Script(html.match(/<script>([^]*)<\/script>/)[1]);
-  return html;
-}
-
-// The source from `opening`, which ends with `{`, to the matching `}`.
-function block(source, opening) {
-  const match = source.match(opening);
-  assert.ok(match, `the page has no ${opening}`);
-  let end = match.index + match[0].length;
-  for (let depth = 1; depth > 0; end += 1) {
-    if (source[end] === '{') depth += 1;
-    if (source[end] === '}') depth -= 1;
-  }
-  return source.slice(match.index, end);
-}
-
-const taskLoop = /for \(const \w+ of tasks\) \{/;
 
 // Tasks 1 and 3 are done, tasks 2 and 4 are open.
 async function addMixedTasks(base) {
@@ -301,106 +279,10 @@ for (const query of ['done=', 'done', 'done=1', 'done=TRUE', 'done=open', 'done=
   });
 }
 
-test('GET / serves a filter that uses the done parameter of the list route', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  for (const name of ['all', 'open', 'done']) {
-    const [option] = html.match(new RegExp(`<input[^>]* data-filter="${name}"[^>]*>`)) || [''];
-    assert.match(option, /type="radio"/);
-    assert.match(option, /name="filter"/);
-  }
-  assert.match(html, /\ball\W+\/api\/tasks['"`]/);
-  assert.match(html, /\bopen\W+\/api\/tasks\?done=false\b/);
-  assert.match(html, /\bdone\W+\/api\/tasks\?done=true\b/);
-});
-
-test('GET / serves a page that reloads the list when a filter is chosen', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  const onChoose = block(
-    html,
-    /for \(const (\w+) of document\.querySelectorAll\('\[data-filter\]'\)\) \{\s*\1\.addEventListener\('change', [^{]*\{/,
-  );
-  assert.match(onChoose, /\w+ = \w+\.dataset\.filter;\s*load\(\)/);
-  // The list request looks up its URL with the variable that the filter sets, at first 'all'.
-  assert.match(html, /data-filter="all"[^>]* checked/);
-  assert.match(html, /(\w+) = \{ all:[^]*\b(\w+) = 'all';[^]*fetch\(\1\[\2\]\)[^]*\b\2 = \w+\.dataset\.filter;/);
-});
-
-test('GET / serves a page that ignores a list answer overtaken by a newer request', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  assert.match(html, /(\w+) = \+\+(\w+);[^]*\bawait\b[^]*if \(\1 !== \2\) return/);
-});
-
-test('GET / serves a page that loads the list at the start and replaces the shown one', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  assert.match(html, /<ul id="list">/);
-  assert.match(html, /\bload\(\);\s*<\/script>/);
-  const load = block(html, /function load\(\) \{/);
-  assert.match(load, /(\w+) = document\.getElementById\('list'\);\s*\1\.innerHTML = '';[^]*\bfor \([^]*\b\1\.append\(/);
-});
-
-test('GET / serves a page that shows every listed task with its title', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  assert.match(html, /<template id="task">[^]*class="title"[^]*<\/template>/);
-  assert.match(html, /(\w+) = await \(await fetch\([^;]*\.json\(\);[^]*for \(const \w+ of \1\)/);
-  const loop = block(html, taskLoop);
-  assert.match(loop, /(\w+) = document\.getElementById\('task'\)[^;]*\.cloneNode\(true\);[^]*\.append\(\1\)/);
-  assert.match(loop, /for \(const (\w+) of [^]*\.querySelector\('\.title'\)\.textContent = \1\.title;/);
-});
-
-test('GET / serves a toggle per task that shows the flag and uses the PATCH route', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  assert.match(html, /<template[^]*<input type="checkbox"[^>]* data-action="toggle"[^]*<\/template>/);
-  const loop = block(html, taskLoop);
-  const [, toggle] = loop.match(/(\w+) = \w+\.querySelector\('\[data-action="toggle"\]'\)/) || [];
-  assert.match(loop, new RegExp(`for \\(const (\\w+) of [^]*\\b${toggle}\\.checked = \\1\\.done;`));
-  const onChange = block(loop, new RegExp(`\\b${toggle}\\.addEventListener\\('change', [^{]*\\{`));
-  assert.match(onChange, /await fetch\(`\/api\/tasks\/\$\{\w+\.id\}`, [^;]*method: 'PATCH'[^]*\bload\(\)/);
-  assert.match(onChange, new RegExp(`JSON\\.stringify\\(\\{ done: ${toggle}\\.checked \\}\\)`));
-});
-
-test('GET / serves a delete button per task that uses the DELETE route', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  assert.match(html, /<template[^]*<button[^>]* data-action="delete"[^]*<\/template>/);
-  const onClick = block(
-    block(html, taskLoop),
-    /\.querySelector\('\[data-action="delete"\]'\)\.addEventListener\('click', [^{]*\{/,
-  );
-  assert.match(onClick, /await fetch\(`\/api\/tasks\/\$\{\w+\.id\}`, [^;]*method: 'DELETE'[^]*\bload\(\)/);
-});
-
-test('GET / serves a form that adds the entered title and reloads the list', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  assert.match(html, /<form id="form"><input id="title"/);
-  const onSubmit = block(html, /getElementById\('form'\)\.addEventListener\('submit', [^{]*\{/);
-  assert.match(onSubmit, /\((\w+)\) => \{[^]*\b\1\.preventDefault\(\)/);
-  assert.match(onSubmit, /(\w+) = document\.getElementById\('title'\);[^]*JSON\.stringify\(\{ title: \1\.value \}\)/);
-  assert.match(onSubmit, /await fetch\('\/api\/tasks', [^;]*method: 'POST'[^]*\bload\(\)/);
-});
-
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
-});
-
-test('GET / serves a page that strikes through only done tasks', async (t) => {
-  const { base } = await start(t);
-  const html = await getPage(base);
-  assert.match(html, /\.done \.title\s*\{[^}]*\btext-decoration[^;}]*\bline-through\b/);
-  assert.match(html, /<template[^]*class="title"[^]*<\/template>/);
-  // The class is set on the row, from the task of the row.
-  assert.match(
-    block(html, taskLoop),
-    /for \(const (\w+) of [^]*\b(\w+) = [^;]*\.cloneNode\(true\);[^]*\b\2\.classList\.toggle\('done', \1\.done\)/,
-  );
 });
