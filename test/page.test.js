@@ -2,18 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const vm = require('node:vm');
 const { setTimeout: sleep } = require('node:timers/promises');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { createServer } = require('../server');
-
-async function start(t) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
-  const server = createServer(dataFile);
-  await new Promise((r) => server.listen(0, r));
-  t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
-}
+const { start, addTasks } = require('../test-support/server');
 
 // Loads the page at `/` and runs its script against a minimal fake DOM.
 // Only elements with an id in the served HTML exist; fetch goes to the real server.
@@ -30,7 +19,6 @@ async function openPage(base) {
       this.children = [];
     },
     append(...nodes) { this.children.push(...nodes); },
-    appendChild(node) { this.children.push(node); return node; },
     addEventListener(type, fn) { this.listeners[type] = fn; },
   });
   const byId = {};
@@ -54,9 +42,7 @@ const shownTitles = ({ byId }) => byId.list.children.map((li) => li.textContent)
 
 test('the page at / shows the task titles as a list', async (t) => {
   const { base } = await start(t);
-  for (const title of ['Walk dog', 'Buy milk']) {
-    await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
-  }
+  await addTasks(base, ['Walk dog', 'Buy milk']);
   const page = await openPage(base);
   assert.strictEqual(page.byId.list.tag, 'ul');
   await eventually(() => assert.deepStrictEqual(shownTitles(page), ['Walk dog', 'Buy milk']));
@@ -65,7 +51,7 @@ test('the page at / shows the task titles as a list', async (t) => {
 
 test('submitting the form on the page at / adds a task', async (t) => {
   const { base } = await start(t);
-  await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: 'Walk dog' }) });
+  await addTasks(base, ['Walk dog']);
   const page = await openPage(base);
   await eventually(() => assert.deepStrictEqual(shownTitles(page), ['Walk dog']));
 
