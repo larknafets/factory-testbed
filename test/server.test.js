@@ -313,3 +313,21 @@ test('GET /api/tasks on a missing data file lists no tasks', async (t) => {
   const res = await fetch(`${base}/api/tasks`);
   assert.deepStrictEqual(await res.json(), []);
 });
+
+test('a failed write answers 500 and keeps the old data', async (t) => {
+  const old = JSON.stringify({ lastId: 1, tasks: [{ id: 1, title: 'Old', done: false }] });
+  const { base, dataFile } = await startWithFile(t, old);
+  // A directory in the way of the temporary file makes the write fail.
+  fs.mkdirSync(`${dataFile}.tmp`);
+  const res = await addTask(base, 'New');
+  assert.strictEqual(res.status, 500);
+  assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), old);
+});
+
+test('a temporary file left by a killed process does not break later writes', async (t) => {
+  const dataFile = tempDataFile();
+  fs.writeFileSync(`${dataFile}.tmp`, truncated);
+  const { base } = await start(t, dataFile);
+  const res = await addTask(base, 'Buy milk');
+  assert.strictEqual(res.status, 201);
+});

@@ -43,7 +43,9 @@ function createServer(dataFile) {
 
   function writeData(data) {
     fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-    fs.writeFileSync(dataFile, JSON.stringify(data, null, 2));
+    // Replace the file in one step, so a failed or killed write cannot truncate it.
+    fs.writeFileSync(`${dataFile}.tmp`, JSON.stringify(data, null, 2));
+    fs.renameSync(`${dataFile}.tmp`, dataFile);
   }
 
   // Calls back with the parsed request body, or undefined if it is not JSON.
