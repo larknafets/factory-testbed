@@ -9,7 +9,19 @@ function send(res, status, body) {
 
 function createServer(dataFile) {
   function readTasks() {
-    try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    let raw;
+    try {
+      raw = fs.readFileSync(dataFile, 'utf8');
+    } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    }
+    return JSON.parse(raw);
+  }
+
+  function sendServerError(res, error) {
+    console.error(error);
+    send(res, 500, { error: 'internal error' });
   }
 
   function handleHealth(req, res) {
@@ -17,7 +29,9 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res) {
-    send(res, 200, readTasks());
+    let tasks;
+    try { tasks = readTasks(); } catch (e) { return sendServerError(res, e); }
+    send(res, 200, tasks);
   }
 
   function handleAddTask(req, res) {
@@ -28,12 +42,16 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
-      tasks.push(task);
-      fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-      fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
-      send(res, 201, task);
+      try {
+        const tasks = readTasks();
+        const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
+        tasks.push(task);
+        fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+        fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+        send(res, 201, task);
+      } catch (e) {
+        sendServerError(res, e);
+      }
     });
   }
 
