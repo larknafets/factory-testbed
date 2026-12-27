@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const http = require('node:http');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { start, addTasks } = require('../test-support/server');
@@ -29,6 +30,9 @@ for (const [name, body] of [
   ['a missing title', '{}'],
   ['a blank title', JSON.stringify({ title: '  ' })],
   ['a body that is not valid JSON', '{"title":'],
+  ['a title that is an object', '{"title":{}}'],
+  ['a title that is a number', '{"title":5}'],
+  ['a title that is a list', '{"title":["a"]}'],
 ]) {
   test(`POST /api/tasks rejects ${name}`, async (t) => {
     const { base } = await start(t);
@@ -63,6 +67,30 @@ test('GET /api/tasks lists all tasks in the order they were added', async (t) =>
     { id: 3, title: 'Call mum' },
   ]);
 });
+
+test('POST /api/tasks rejects a body above the size limit', async (t) => {
+  const { base } = await start(t);
+  const body = JSON.stringify({ title: 'x'.repeat(70_000) });
+  const res = await fetch(`${base}/api/tasks`, { method: 'POST', body });
+  assert.strictEqual(res.status, 413);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
+for (const [name, content] of [
+  ['is cut off', '[{"id":1,"title":"Buy'],
+  ['does not hold a list', '{}'],
+]) {
+  for (const method of ['GET', 'POST']) {
+    test(`${method} /api/tasks answers 500 and keeps a data file that ${name}`, async (t) => {
+      const { base, dataFile } = await start(t);
+      fs.writeFileSync(dataFile, content);
+      const body = method === 'POST' ? JSON.stringify({ title: 'Buy milk' }) : undefined;
+      const res = await fetch(`${base}/api/tasks`, { method, body });
+      assert.strictEqual(res.status, 500);
+      assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+    });
+  }
+}
 
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);

@@ -69,3 +69,19 @@ test('submitting the form on the page at / adds a task', async (t) => {
   assert.deepStrictEqual(stored.map((task) => task.title), ['Walk dog', 'Buy milk']);
   await eventually(() => assert.deepStrictEqual(shownTitles(page), ['Walk dog', 'Buy milk']));
 });
+
+test('the form on the page at / keeps the text when the server rejects it', async (t) => {
+  const { base } = await start(t);
+  await addTasks(base, ['Walk dog']);
+  const page = await openPage(base);
+  await eventually(() => assert.deepStrictEqual(shownTitles(page), ['Walk dog'])); // first load done
+  page.byId.title.value = '   ';
+  await page.byId.form.listeners.submit({ preventDefault: () => {} });
+  assert.strictEqual(page.byId.title.value, '   ');
+});
+
+test('a long title without spaces wraps on the page at /', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /li\s*\{[^}]*overflow-wrap:\s*anywhere/);
+});
