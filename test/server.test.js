@@ -47,3 +47,12 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
+
+test('GET / lists the task titles', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<ul id="list">/);
+  assert.match(html, /fetch\('\/api\/tasks'\)/);
+  assert.match(html, /createElement\('li'\)/);
+  assert.match(html, /\.textContent = \w+\.title/);
+});
