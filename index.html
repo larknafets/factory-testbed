@@ -12,7 +12,17 @@
       list.innerHTML = '';
       for (const t of tasks) {
         const li = document.createElement('li');
-        li.textContent = t.title;
+        const title = document.createElement('span');
+        title.textContent = t.title;
+        if (t.done) title.style.textDecoration = 'line-through';
+        const toggle = document.createElement('button');
+        toggle.dataset.action = 'toggle';
+        toggle.textContent = t.done ? 'Reopen' : 'Done';
+        toggle.addEventListener('click', async () => {
+          await fetch(`/api/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ done: !t.done }) });
+          load();
+        });
+        li.append(title, ' ', toggle);
         list.append(li);
       }
     }

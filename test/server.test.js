@@ -107,3 +107,24 @@ for (const body of ['{"done":"true"}', '{}', 'null', 'not json']) {
     assert.strictEqual(res.status, 400);
   });
 }
+
+async function page(t) {
+  const { base } = await start(t);
+  return (await fetch(`${base}/`)).text();
+}
+
+test('the page gives each task a toggle control that changes done', async (t) => {
+  const html = await page(t);
+  assert.match(html, /dataset\.action = 'toggle'/);
+  assert.match(html, /method: 'PATCH', body: JSON\.stringify\(\{ done: !t\.done \}\)/);
+});
+
+test('the page shows a done task struck through', async (t) => {
+  assert.match(await page(t), /if \(t\.done\) title\.style\.textDecoration = 'line-through'/);
+});
+
+test('the page renders titles as text, not HTML', async (t) => {
+  const html = await page(t);
+  assert.match(html, /title\.textContent = t\.title/);
+  assert.doesNotMatch(html, /innerHTML = [^']|insertAdjacentHTML/);
+});
