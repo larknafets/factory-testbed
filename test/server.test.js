@@ -1,5 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
+const http = require('node:http');
+const { once } = require('node:events');
+const { json } = require('node:stream/consumers');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { start, addTasks } = require('../test-support/app');
 
 test('GET /health answers ok', async (t) => {
@@ -53,4 +57,21 @@ test('GET / serves the HTML page', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+});
+
+test('POST /api/tasks keeps a character that is split across two chunks', async (t) => {
+  const { base } = await start(t);
+  const body = Buffer.from(JSON.stringify({ title: 'Käse 🧀' }));
+  // Cut inside the two bytes of "ä" and inside the four bytes of the emoji.
+  const cuts = [body.indexOf('ä') + 1, body.indexOf('🧀') + 2];
+  const req = http.request(`${base}/api/tasks`, { method: 'POST' });
+  const answered = once(req, 'response');
+  req.write(body.subarray(0, cuts[0]));
+  await sleep(50);
+  req.write(body.subarray(cuts[0], cuts[1]));
+  await sleep(50);
+  req.end(body.subarray(cuts[1]));
+  const [res] = await answered;
+  assert.strictEqual(res.statusCode, 201);
+  assert.deepStrictEqual(await json(res), { id: 1, title: 'Käse 🧀' });
 });
