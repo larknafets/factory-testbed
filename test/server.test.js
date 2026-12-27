@@ -196,3 +196,33 @@ test('the page gives each task a delete control that deletes it', async (t) => {
   assert.match(html, /dataset\.action = 'delete'/);
   assert.match(html, /fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{ method: 'DELETE' \}\)/);
 });
+
+// Tasks 1 and 3 are done, 2 and 4 are open.
+async function startWithMixedTasks(t) {
+  const { base } = await start(t);
+  for (const title of ['a', 'b', 'c', 'd']) await addTask(base, title);
+  for (const id of [3, 1]) await patchTask(base, id, JSON.stringify({ done: true }));
+  return { base };
+}
+
+for (const [done, ids] of [['true', [1, 3]], ['false', [2, 4]]]) {
+  test(`GET /api/tasks?done=${done} lists only the matching tasks in the order added`, async (t) => {
+    const { base } = await startWithMixedTasks(t);
+    const res = await fetch(`${base}/api/tasks?done=${done}`);
+    assert.deepStrictEqual((await res.json()).map((task) => task.id), ids);
+  });
+}
+
+test('GET /api/tasks without done lists all tasks', async (t) => {
+  const { base } = await startWithMixedTasks(t);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.deepStrictEqual((await res.json()).map((task) => task.id), [1, 2, 3, 4]);
+});
+
+for (const query of ['done=yes', 'done=TRUE', 'done=', 'done', 'done=true&done=false']) {
+  test(`GET /api/tasks?${query} answers 400`, async (t) => {
+    const { base } = await start(t);
+    const res = await fetch(`${base}/api/tasks?${query}`);
+    assert.strictEqual(res.status, 400);
+  });
+}
