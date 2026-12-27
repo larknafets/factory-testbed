@@ -2,6 +2,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const invalidDone = { error: 'done must be true or false' };
+
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -36,7 +38,7 @@ function createServer(dataFile) {
   function handleListTasks(req, res, query) {
     const done = query.getAll('done');
     if (done.length > 1 || done.some((value) => value !== 'true' && value !== 'false')) {
-      return send(res, 400, { error: 'done must be true or false' });
+      return send(res, 400, invalidDone);
     }
     send(res, 200, readData().tasks.filter((t) => done.every((value) => value === String(t.done))));
   }
@@ -62,7 +64,7 @@ function createServer(dataFile) {
       const data = readData();
       const task = data.tasks.find((t) => String(t.id) === id);
       if (!task) return send(res, 404, { error: 'not found' });
-      if (typeof done !== 'boolean') return send(res, 400, { error: 'done must be true or false' });
+      if (typeof done !== 'boolean') return send(res, 400, invalidDone);
       task.done = done;
       writeData(data);
       send(res, 200, task);
