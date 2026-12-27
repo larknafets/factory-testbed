@@ -5,8 +5,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
 
-async function start(t) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+function tempDataFile() {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+}
+
+async function start(t, dataFile = tempDataFile()) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
@@ -46,4 +49,22 @@ test('GET / serves the HTML page', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+});
+
+function addTask(base, title) {
+  return fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
+}
+
+test('a new task is not done', async (t) => {
+  const { base } = await start(t);
+  const res = await addTask(base, 'Buy milk');
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk', done: false });
+});
+
+test('a task stored without done counts as not done', async (t) => {
+  const dataFile = tempDataFile();
+  fs.writeFileSync(dataFile, JSON.stringify([{ id: 1, title: 'Old' }]));
+  const { base } = await start(t, dataFile);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.deepStrictEqual(await res.json(), [{ id: 1, title: 'Old', done: false }]);
 });

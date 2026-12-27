@@ -9,7 +9,9 @@ function send(res, status, body) {
 
 function createServer(dataFile) {
   function readTasks() {
-    try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    let tasks;
+    try { tasks = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    return tasks.map((t) => ({ ...t, done: t.done === true }));
   }
 
   function handleHealth(req, res) {
@@ -28,7 +30,7 @@ function createServer(dataFile) {
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
       const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
+      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title, done: false };
       tasks.push(task);
       fs.mkdirSync(path.dirname(dataFile), { recursive: true });
       fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
