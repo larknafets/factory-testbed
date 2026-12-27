@@ -226,3 +226,22 @@ for (const query of ['done=yes', 'done=TRUE', 'done=', 'done', 'done=true&done=f
     assert.strictEqual(res.status, 400);
   });
 }
+
+test('the page offers a filter for all, open and done tasks', async (t) => {
+  const html = await page(t);
+  for (const filter of ['all', 'open', 'done']) assert.match(html, new RegExp(`data-filter="${filter}"`));
+});
+
+test('the page lists tasks through the done parameter of the selected filter', async (t) => {
+  const html = await page(t);
+  assert.match(html, /all: '\/api\/tasks', open: '\/api\/tasks\?done=false', done: '\/api\/tasks\?done=true'/);
+  assert.match(html, /filter = button\.dataset\.filter/);
+});
+
+test('the page keeps the selected filter after adding, toggling and deleting', async (t) => {
+  const html = await page(t);
+  assert.match(html, /await fetch\(listUrls\[filter\]\)/);
+  // The filter changes only when a filter button is clicked, and the page is never reloaded.
+  assert.strictEqual(html.match(/\bfilter = /g).length, 2);
+  assert.doesNotMatch(html, /location\.reload/);
+});

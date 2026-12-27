@@ -4,10 +4,18 @@
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
+  <p>
+    <button type="button" data-filter="all" aria-pressed="true">All</button>
+    <button type="button" data-filter="open" aria-pressed="false">Open</button>
+    <button type="button" data-filter="done" aria-pressed="false">Done</button>
+  </p>
   <ul id="list"></ul>
   <script>
+    const listUrls = { all: '/api/tasks', open: '/api/tasks?done=false', done: '/api/tasks?done=true' };
+    const filterButtons = document.querySelectorAll('[data-filter]');
+    let filter = 'all';
     async function load() {
-      const tasks = await (await fetch('/api/tasks')).json();
+      const tasks = await (await fetch(listUrls[filter])).json();
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
@@ -32,6 +40,13 @@
         li.append(title, ' ', toggle, ' ', remove);
         list.append(li);
       }
+    }
+    for (const button of filterButtons) {
+      button.addEventListener('click', () => {
+        filter = button.dataset.filter;
+        for (const b of filterButtons) b.setAttribute('aria-pressed', String(b === button));
+        load();
+      });
     }
     document.getElementById('form').addEventListener('submit', async (e) => {
       e.preventDefault();
