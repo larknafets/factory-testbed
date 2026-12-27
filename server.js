@@ -7,6 +7,9 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+// Far above any title, low enough that a body cannot exhaust the memory.
+const MAX_BODY_BYTES = 1024 * 1024;
+
 const isTask = (entry) =>
   entry !== null && typeof entry === 'object' &&
   Number.isInteger(entry.id) && typeof entry.title === 'string';
@@ -58,11 +61,20 @@ function createServer(dataFile) {
 
   function handleAddTask(req, res) {
     let raw = '';
+    let size = 0;
     req.setEncoding('utf8');
-    req.on('data', (c) => (raw += c));
+    // A body above the limit is still read to its end, but no longer kept.
+    req.on('data', (c) => {
+      size += Buffer.byteLength(c);
+      raw = size > MAX_BODY_BYTES ? '' : raw + c;
+    });
     req.on('end', () => {
+      if (size > MAX_BODY_BYTES) return send(res, 413, { error: 'body too large' });
       let title;
-      try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
+      try {
+        const value = JSON.parse(raw).title;
+        title = typeof value === 'string' ? value.trim() : '';
+      } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
       try {
         const tasks = readTasks();

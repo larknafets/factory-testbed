@@ -4,7 +4,7 @@ const http = require('node:http');
 const { once } = require('node:events');
 const { json } = require('node:stream/consumers');
 const { setTimeout: sleep } = require('node:timers/promises');
-const { start, addTasks } = require('../test-support/app');
+const { start, postTask, addTasks } = require('../test-support/app');
 
 test('GET /health answers ok', async (t) => {
   const { base } = await start(t);
@@ -74,4 +74,20 @@ test('POST /api/tasks keeps a character that is split across two chunks', async 
   const [res] = await answered;
   assert.strictEqual(res.statusCode, 201);
   assert.deepStrictEqual(await json(res), { id: 1, title: 'Käse 🧀' });
+});
+
+for (const title of [5, 0, true, {}, ['Buy milk']]) {
+  test(`POST /api/tasks rejects the title ${JSON.stringify(title)}, which is not text`, async (t) => {
+    const { base } = await start(t);
+    assert.strictEqual((await postTask(base, title)).status, 400);
+    assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+  });
+}
+
+test('POST /api/tasks answers 413 to a body above the limit and stores nothing', async (t) => {
+  const { base } = await start(t);
+  // Fewer characters than the limit, but more bytes.
+  assert.strictEqual((await postTask(base, 'ä'.repeat(600_000))).status, 413);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+  assert.strictEqual((await postTask(base, 'x'.repeat(100_000))).status, 201);
 });
