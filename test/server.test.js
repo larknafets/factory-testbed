@@ -48,6 +48,16 @@ test('POST /api/tasks rejects a missing title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+test('GET /api/tasks lists several tasks in the order they were added', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['Walk dog', 'Buy milk', 'Call mum']) {
+    await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
+  }
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual((await res.json()).map((task) => task.title), ['Walk dog', 'Buy milk', 'Call mum']);
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
