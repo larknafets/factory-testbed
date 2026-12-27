@@ -56,3 +56,16 @@ test('GET / shows the titles of the stored tasks as a list', async (t) => {
   assert.match(page.html, /<ul id="list">/);
   await assertListed(page, ['Walk dog', 'Buy milk']);
 });
+
+test('the form on the page adds a task that is still listed on the next visit', async (t) => {
+  const { base } = await start(t);
+  const page = await openPage(base);
+  assert.match(page.html, /<form id="form"><input id="title"[^>]*><button>Add<\/button><\/form>/);
+
+  page.elements.title.value = 'Buy milk';
+  await page.elements.form.dispatch('submit');
+
+  await assertListed(page, ['Buy milk']);
+  assert.strictEqual(page.elements.title.value, '');
+  await assertListed(await openPage(base), ['Buy milk']);
+});
