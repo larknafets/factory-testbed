@@ -2,14 +2,25 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const MAX_BODY_BYTES = 64 * 1024;
+
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
 
 function createServer(dataFile) {
+  // Returns null for a file that cannot be read, so that it is never overwritten.
   function readTasks() {
-    try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    try {
+      const tasks = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+      if (!Array.isArray(tasks)) throw new Error('not a JSON array');
+      return tasks;
+    } catch (err) {
+      if (err.code === 'ENOENT') return [];
+      console.error(`cannot read ${dataFile}: ${err.message}`);
+      return null;
+    }
   }
 
   function handleHealth(req, res) {
@@ -17,18 +28,28 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res) {
-    send(res, 200, readTasks());
+    const tasks = readTasks();
+    if (!tasks) return send(res, 500, { error: 'cannot read tasks' });
+    send(res, 200, tasks);
   }
 
   function handleAddTask(req, res) {
     let raw = '';
+    let size = 0;
     req.setEncoding('utf8');
-    req.on('data', (c) => (raw += c));
+    // An oversized body is read to the end but not kept, so the client gets the 413.
+    req.on('data', (c) => {
+      size += Buffer.byteLength(c);
+      if (size <= MAX_BODY_BYTES) raw += c;
+    });
     req.on('end', () => {
+      if (size > MAX_BODY_BYTES) return send(res, 413, { error: 'body too large' });
       let title;
-      try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
+      try { title = JSON.parse(raw).title; } catch { title = ''; }
+      title = typeof title === 'string' ? title.trim() : '';
       if (!title) return send(res, 400, { error: 'title required' });
       const tasks = readTasks();
+      if (!tasks) return send(res, 500, { error: 'cannot read tasks' });
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
       tasks.push(task);
       fs.mkdirSync(path.dirname(dataFile), { recursive: true });

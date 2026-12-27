@@ -12,7 +12,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile };
 }
 
 function postTask(base, task) {
@@ -65,6 +65,36 @@ test('POST /api/tasks rejects a missing title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+test('POST /api/tasks rejects a title that is not a string', async (t) => {
+  const { base } = await start(t);
+  for (const title of [123, true, {}, ['a']]) {
+    const res = await postTask(base, { title });
+    assert.strictEqual(res.status, 400, JSON.stringify(title));
+  }
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
+test('POST /api/tasks rejects a body over the size limit', async (t) => {
+  const { base } = await start(t);
+  const res = await postTask(base, { title: 'x'.repeat(1024 * 1024) });
+  assert.strictEqual(res.status, 413);
+  // The limit counts bytes, not characters.
+  assert.strictEqual((await postTask(base, { title: 'ü'.repeat(40000) })).status, 413);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+  assert.strictEqual((await postTask(base, { title: 'x'.repeat(1000) })).status, 201);
+});
+
+test('a damaged data file answers 500 and is not overwritten', async (t) => {
+  const { base, dataFile } = await start(t);
+  t.mock.method(console, 'error', () => {});
+  for (const damaged of ['[{"id":1,', '{}']) {
+    fs.writeFileSync(dataFile, damaged);
+    assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
+    assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), damaged);
+  }
+});
+
 test('GET /api/tasks lists all tasks in the order they were added', async (t) => {
   const { base } = await start(t);
   for (const title of ['Walk dog', 'Buy milk', 'Call mum']) {
@@ -104,7 +134,7 @@ async function openPage(base) {
       // Read the body up front, so that nothing after a request waits on I/O.
       const request = fetch(`${base}${url}`, options).then(async (res) => {
         const body = await res.text();
-        return { json: async () => JSON.parse(body) };
+        return { ok: res.ok, json: async () => JSON.parse(body) };
       });
       requests.push(request);
       return request;
@@ -125,8 +155,11 @@ async function openPage(base) {
     input: elements.title,
     titles: () => list.children.map((li) => li.textContent),
     async submit() {
-      await form.onsubmit({ preventDefault() {} });
+      let prevented = false;
+      await form.onsubmit({ preventDefault() { prevented = true; } });
       await settle();
+      // Without this the browser would also submit the form itself and reload.
+      assert.ok(prevented, 'submit handler must call preventDefault');
     },
   };
 }
@@ -149,4 +182,21 @@ test('GET / has a form that adds a task', async (t) => {
   assert.deepStrictEqual(stored, [{ id: 1, title: 'Buy milk' }]);
   assert.strictEqual(page.input.value, '');
   assert.deepStrictEqual(page.titles(), ['Buy milk']);
+});
+
+test('GET / keeps the input when the title is rejected', async (t) => {
+  const { base } = await start(t);
+  const page = await openPage(base);
+  page.input.value = '   ';
+  await page.submit();
+  assert.strictEqual(page.input.value, '   ');
+  assert.deepStrictEqual(page.titles(), []);
+});
+
+test('GET / loads with a damaged data file without a script error', async (t) => {
+  const { base, dataFile } = await start(t);
+  t.mock.method(console, 'error', () => {});
+  fs.writeFileSync(dataFile, 'broken');
+  const page = await openPage(base);
+  assert.deepStrictEqual(page.titles(), []);
 });
