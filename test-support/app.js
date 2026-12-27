@@ -13,10 +13,16 @@ async function start(t) {
   return { base: `http://127.0.0.1:${server.address().port}`, dataFile };
 }
 
+// The timeout turns a server that never answers into a failed test.
+const postTask = (base, title) =>
+  fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    body: JSON.stringify({ title }),
+    signal: AbortSignal.timeout(2000),
+  });
+
 async function addTasks(base, titles) {
-  for (const title of titles) {
-    await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
-  }
+  for (const title of titles) await postTask(base, title);
 }
 
-module.exports = { start, addTasks };
+module.exports = { start, postTask, addTasks };
