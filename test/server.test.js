@@ -17,6 +17,12 @@ async function start(t, dataFile = newDataFile()) {
   return { base: `http://127.0.0.1:${server.address().port}` };
 }
 
+function startWithData(t, data) {
+  const dataFile = newDataFile();
+  fs.writeFileSync(dataFile, JSON.stringify(data));
+  return start(t, dataFile);
+}
+
 function addTask(base, title) {
   return fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
 }
@@ -94,9 +100,7 @@ test('POST /api/tasks answers a new task as not done', async (t) => {
 });
 
 test('GET /api/tasks lists a stored task without the flag as not done', async (t) => {
-  const dataFile = newDataFile();
-  fs.writeFileSync(dataFile, JSON.stringify([{ id: 1, title: 'Buy milk' }]));
-  const { base } = await start(t, dataFile);
+  const { base } = await startWithData(t, [{ id: 1, title: 'Buy milk' }]);
   assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: false }]);
 });
 
@@ -210,15 +214,13 @@ test('a deletion survives a restart of the server', async (t) => {
   assert.deepStrictEqual(await listTasks(after.base), [{ id: 2, title: 'Buy bread', done: false }]);
 });
 
-const previousFormat = JSON.stringify([
+const previousFormat = [
   { id: 7, title: 'Buy milk', done: true },
   { id: 3, title: 'Buy bread', done: false },
-]);
+];
 
 test('GET /api/tasks lists all tasks of a data file in the previous format', async (t) => {
-  const dataFile = newDataFile();
-  fs.writeFileSync(dataFile, previousFormat);
-  const { base } = await start(t, dataFile);
+  const { base } = await startWithData(t, previousFormat);
   assert.deepStrictEqual(await listTasks(base), [
     { id: 7, title: 'Buy milk', done: true },
     { id: 3, title: 'Buy bread', done: false },
@@ -226,18 +228,14 @@ test('GET /api/tasks lists all tasks of a data file in the previous format', asy
 });
 
 test('POST /api/tasks continues above the highest id of a file in the previous format', async (t) => {
-  const dataFile = newDataFile();
-  fs.writeFileSync(dataFile, previousFormat);
-  const { base } = await start(t, dataFile);
+  const { base } = await startWithData(t, previousFormat);
   const res = await addTask(base, 'Buy eggs');
   assert.strictEqual((await res.json()).id, 8);
   assert.deepStrictEqual((await listTasks(base)).map((task) => task.id), [7, 3, 8]);
 });
 
 test('POST /api/tasks does not reuse an id deleted from a file in the previous format', async (t) => {
-  const dataFile = newDataFile();
-  fs.writeFileSync(dataFile, previousFormat);
-  const { base } = await start(t, dataFile);
+  const { base } = await startWithData(t, previousFormat);
   await deleteTask(base, 7);
   const res = await addTask(base, 'Buy eggs');
   assert.strictEqual((await res.json()).id, 8);
