@@ -9,6 +9,12 @@
 <body>
   <h1>Tasks</h1>
   <form id="form"><input id="title" placeholder="New task" required><button>Add</button></form>
+  <fieldset>
+    <legend>Show</legend>
+    <label><input type="radio" name="filter" data-filter="all" autocomplete="off" checked> All</label>
+    <label><input type="radio" name="filter" data-filter="open" autocomplete="off"> Open</label>
+    <label><input type="radio" name="filter" data-filter="done" autocomplete="off"> Done</label>
+  </fieldset>
   <ul id="list"></ul>
   <template id="task">
     <li>
@@ -17,8 +23,14 @@
     </li>
   </template>
   <script>
+    const listUrls = { all: '/api/tasks', open: '/api/tasks?done=false', done: '/api/tasks?done=true' };
+    let filter = 'all';
+    let lastRequest = 0;
     async function load() {
-      const tasks = await (await fetch('/api/tasks')).json();
+      const request = ++lastRequest;
+      const tasks = await (await fetch(listUrls[filter])).json();
+      // Answers can arrive out of order: only the newest request may fill the list.
+      if (request !== lastRequest) return;
       const list = document.getElementById('list');
       list.innerHTML = '';
       for (const t of tasks) {
@@ -37,6 +49,12 @@
         });
         list.append(li);
       }
+    }
+    for (const option of document.querySelectorAll('[data-filter]')) {
+      option.addEventListener('change', () => {
+        filter = option.dataset.filter;
+        load();
+      });
     }
     document.getElementById('form').addEventListener('submit', async (e) => {
       e.preventDefault();

@@ -32,6 +32,13 @@ async function listTasks(base) {
   return (await fetch(`${base}/api/tasks`)).json();
 }
 
+// Tasks 1 and 3 are done, tasks 2 and 4 are open.
+async function addMixedTasks(base) {
+  for (const title of ['Buy milk', 'Buy bread', 'Buy eggs', 'Buy salt']) await addTask(base, title);
+  await patchTask(base, 3, '{"done": true}');
+  await patchTask(base, 1, '{"done": true}');
+}
+
 test('GET /health answers ok', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/health`);
@@ -213,6 +220,74 @@ test('POST /api/tasks does not reuse an id deleted from a file in the previous f
   await deleteTask(base, 7);
   const res = await addTask(base, 'Buy eggs');
   assert.strictEqual((await res.json()).id, 8);
+});
+
+test('GET /api/tasks?done=true lists only the done tasks in the order they were added', async (t) => {
+  const { base } = await start(t);
+  await addMixedTasks(base);
+  const res = await fetch(`${base}/api/tasks?done=true`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), [
+    { id: 1, title: 'Buy milk', done: true },
+    { id: 3, title: 'Buy eggs', done: true },
+  ]);
+});
+
+test('GET /api/tasks?done=false lists only the open tasks in the order they were added', async (t) => {
+  const { base } = await start(t);
+  await addMixedTasks(base);
+  const res = await fetch(`${base}/api/tasks?done=false`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), [
+    { id: 2, title: 'Buy bread', done: false },
+    { id: 4, title: 'Buy salt', done: false },
+  ]);
+});
+
+test('GET /api/tasks without the parameter lists done and open tasks', async (t) => {
+  const { base } = await start(t);
+  await addMixedTasks(base);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual((await res.json()).map((task) => task.id), [1, 2, 3, 4]);
+});
+
+for (const query of ['done=', 'done', 'done=1', 'done=TRUE', 'done=open', 'done=true&done=no']) {
+  test(`GET /api/tasks?${query} answers 400`, async (t) => {
+    const { base } = await start(t);
+    const res = await fetch(`${base}/api/tasks?${query}`);
+    assert.strictEqual(res.status, 400);
+  });
+}
+
+test('GET / serves a filter that uses the done parameter of the list route', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  for (const name of ['all', 'open', 'done']) {
+    assert.match(html, new RegExp(`<input type="radio" name="filter" data-filter="${name}"`));
+  }
+  assert.match(html, /\{ all: '\/api\/tasks', open: '\/api\/tasks\?done=false', done: '\/api\/tasks\?done=true' \}/);
+  assert.match(html, /await fetch\(listUrls\[filter\]\)/);
+  assert.match(html, /filter = option\.dataset\.filter;\s*load\(\);/);
+});
+
+test('GET / serves a page that reloads with the chosen filter after add, toggle and delete', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  for (const method of ['POST', 'PATCH', 'DELETE']) {
+    assert.match(html, new RegExp(`method: '${method}'[^\\n]*\\n(\\s*input\\.value = '';)?\\s*load\\(\\);`));
+  }
+  // Only the initial value and the filter itself set `filter`, so a reload keeps it.
+  assert.strictEqual(html.match(/\bfilter = /g).length, 2);
+});
+
+test('GET / serves a page that ignores a list answer overtaken by a newer request', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(
+    html,
+    /const request = \+\+lastRequest;\s*const tasks = await [^\n]+;\s*(\/\/[^\n]*\s*)?if \(request !== lastRequest\) return;/,
+  );
 });
 
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
