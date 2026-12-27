@@ -20,13 +20,16 @@ function element() {
 
 // Loads the page and runs its script against the real server, with just
 // enough of a DOM for it, because there is no browser without a dependency.
-async function openPage(base) {
+async function openPage(base, onRequest = () => {}) {
   const html = await (await fetch(`${base}/`)).text();
   const elements = {};
   for (const [, id] of html.matchAll(/ id="([^"]+)"/g)) elements[id] = element();
   vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
     document: { getElementById: (id) => elements[id] ?? null, createElement: element },
-    fetch: (url, options) => fetch(new URL(url, base), options),
+    fetch: (url, options) => {
+      onRequest(options?.method ?? 'GET');
+      return fetch(new URL(url, base), options);
+    },
   });
   return { html, elements };
 }
@@ -81,4 +84,35 @@ test('the page runs without a script error when the tasks cannot be loaded', asy
   // A rejection in the page script fails this test while it is still waiting.
   await sleep(200);
   assert.deepStrictEqual(page.elements.list.children, []);
+});
+
+test('a filled list stays when saving or reloading fails', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { base, dataFile } = await start(t);
+  await addTasks(base, ['Walk dog']);
+  const stored = fs.readFileSync(dataFile, 'utf8');
+  let breakReload = false;
+  let brokenReloads = 0;
+  const page = await openPage(base, (method) => {
+    if (!breakReload || method !== 'GET') return;
+    fs.writeFileSync(dataFile, 'not json');
+    brokenReloads++;
+  });
+  await assertListed(page, ['Walk dog']);
+  const submit = async (title) => {
+    page.elements.title.value = title;
+    await page.elements.form.dispatch('submit', { preventDefault() {} });
+    await sleep(200);
+  };
+
+  fs.writeFileSync(dataFile, 'not json');
+  await submit('Buy milk');
+  await assertListed(page, ['Walk dog']);
+
+  // The task is saved, but the list cannot be loaded again afterwards.
+  fs.writeFileSync(dataFile, stored);
+  breakReload = true;
+  await submit('Call mum');
+  assert.strictEqual(brokenReloads, 1);
+  await assertListed(page, ['Walk dog']);
 });
