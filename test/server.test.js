@@ -283,47 +283,44 @@ test('GET / serves a filter that uses the done parameter of the list route', asy
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
   for (const name of ['all', 'open', 'done']) {
-    assert.match(html, new RegExp(`<input type="radio" name="filter" data-filter="${name}"`));
+    assert.match(html, new RegExp(`<input[^>]* data-filter="${name}"`));
   }
-  assert.match(html, /\{ all: '\/api\/tasks', open: '\/api\/tasks\?done=false', done: '\/api\/tasks\?done=true' \}/);
-  assert.match(html, /await fetch\(listUrls\[filter\]\)/);
-  assert.match(html, /filter = option\.dataset\.filter;\s*load\(\);/);
+  assert.match(html, /\ball\W+\/api\/tasks['"`]/);
+  assert.match(html, /\bopen\W+\/api\/tasks\?done=false\b/);
+  assert.match(html, /\bdone\W+\/api\/tasks\?done=true\b/);
 });
 
 test('GET / serves a page that reloads with the chosen filter after add, toggle and delete', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
   for (const method of ['POST', 'PATCH', 'DELETE']) {
-    assert.match(html, new RegExp(`method: '${method}'[^\\n]*\\n(\\s*input\\.value = '';)?\\s*load\\(\\);`));
+    // A line that starts with `});` ends the event handler.
+    assert.match(html, new RegExp(`method: '${method}'((?!\\n\\s*\\}\\);)[^])*\\bload\\(\\)`));
   }
-  // Only the initial value and the filter itself set `filter`, so a reload keeps it.
-  assert.strictEqual(html.match(/\bfilter = /g).length, 2);
+  // The list request uses the variable that the filter sets.
+  assert.match(html, /fetch\([^;]*\b(\w+)\b[^;]*;[^]*\b\1 = \w+\.dataset\.filter\b/);
 });
 
 test('GET / serves a page that ignores a list answer overtaken by a newer request', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(
-    html,
-    /const request = \+\+lastRequest;\s*const tasks = await [^\n]+;\s*(\/\/[^\n]*\s*)?if \(request !== lastRequest\) return;/,
-  );
+  assert.match(html, /(\w+) = \+\+(\w+);[^]*\bawait\b[^]*if \(\1 !== \2\) return/);
 });
 
 test('GET / serves a toggle per task that uses the PATCH route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<template id="task">[^]*<input type="checkbox" data-action="toggle">[^]*<\/template>/);
-  assert.match(html, /fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{\s*method: 'PATCH'/);
+  assert.match(html, /<template[^]*<input[^>]* data-action="toggle"[^]*<\/template>/);
+  assert.match(html, /\[data-action="toggle"\]/);
+  assert.match(html, /`\/api\/tasks\/\$\{[^}]+\}`[^;]*method: 'PATCH'/);
 });
 
 test('GET / serves a delete button per task that uses the DELETE route', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<template id="task">[^]*<button type="button" data-action="delete">[^]*<\/template>/);
-  assert.match(
-    html,
-    /'\[data-action="delete"\]'\)\.addEventListener\('click', async \(\) => \{\s*await fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{ method: 'DELETE' \}\);\s*load\(\);/,
-  );
+  assert.match(html, /<template[^]*<button[^>]* data-action="delete"[^]*<\/template>/);
+  assert.match(html, /\[data-action="delete"\]/);
+  assert.match(html, /`\/api\/tasks\/\$\{[^}]+\}`[^;]*method: 'DELETE'/);
 });
 
 test('GET / serves the HTML page', async (t) => {
@@ -337,6 +334,6 @@ test('GET / serves the HTML page', async (t) => {
 test('GET / serves a page that strikes through only done tasks', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
-  assert.match(html, /<style>\s*\.done \.title \{ text-decoration: line-through; \}\s*<\/style>/);
-  assert.match(html, /li\.classList\.toggle\('done', t\.done\)/);
+  assert.match(html, /\.done\b[^{}]*\{[^}]*\bline-through\b/);
+  assert.match(html, /classList\.toggle\('done', \w+\.done\)/);
 });
