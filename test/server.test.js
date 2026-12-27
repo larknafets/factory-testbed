@@ -108,3 +108,16 @@ test('the page shows the task titles as a list', async (t) => {
   await assertListed(page, ['Walk dog', 'Buy milk']);
   assert.deepStrictEqual(page.byId.list.children.map((li) => li.tag), ['li', 'li']);
 });
+
+test('the form on the page adds a task that is still there later', async (t) => {
+  const { base } = await start(t);
+  const page = await openPage(base);
+  assert.match(page.html, /<form id="form">.*<input id="title".*<button>Add<\/button><\/form>/);
+  page.byId.title.value = 'Buy milk';
+  let prevented = false;
+  await page.byId.form.listeners.submit({ preventDefault: () => (prevented = true) });
+  assert.ok(prevented, 'the browser must not reload the page on submit');
+  await assertListed(page, ['Buy milk']);
+  assert.strictEqual(page.byId.title.value, '');
+  await assertListed(await openPage(base), ['Buy milk']);
+});
