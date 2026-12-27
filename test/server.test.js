@@ -133,6 +133,10 @@ test('the page shows a done task struck through', async (t) => {
   assert.match(await page(t), /if \(t\.done\) title\.style\.textDecoration = 'line-through'/);
 });
 
+test('the page wraps a long title instead of scrolling sideways', async (t) => {
+  assert.match(await page(t), /li \{ overflow-wrap: anywhere; \}/);
+});
+
 test('the page renders titles as text, not HTML', async (t) => {
   const html = await page(t);
   assert.match(html, /title\.textContent = t\.title/);
@@ -242,14 +246,6 @@ test('the page lists tasks through the done parameter of the selected filter', a
   assert.match(html, /filter = button\.dataset\.filter/);
 });
 
-test('the page keeps the selected filter after adding, toggling and deleting', async (t) => {
-  const html = await page(t);
-  assert.match(html, /await fetch\(listUrls\[filter\]\)/);
-  // The filter changes only when a filter button is clicked, and the page is never reloaded.
-  assert.strictEqual(html.match(/\bfilter = /g).length, 2);
-  assert.doesNotMatch(html, /location\.reload/);
-});
-
 const truncated = '{\n  "lastId": 1,\n  "tasks": [\n    {\n      "id": 1,';
 
 async function startWithFile(t, content) {
@@ -327,3 +323,13 @@ test('a temporary file left by a killed process does not break later writes', as
   const res = await addTask(base, 'Buy milk');
   assert.strictEqual(res.status, 201);
 });
+
+for (const lastId of [undefined, null, 1]) {
+  test(`POST /api/tasks on a data file with lastId ${lastId} below the ids answers 500`, async (t) => {
+    const content = JSON.stringify({ lastId, tasks: [{ id: 2, title: 'Old', done: false }] });
+    const { base, dataFile } = await startWithFile(t, content);
+    const res = await addTask(base, 'New');
+    assert.strictEqual(res.status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+  });
+}

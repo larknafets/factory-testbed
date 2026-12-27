@@ -25,6 +25,10 @@ function createServer(dataFile) {
       data = [];
     }
     if (Array.isArray(data)) data = { lastId: data.reduce((m, t) => Math.max(m, t.id), 0), tasks: data };
+    // A lastId below a stored id (hand-edited file) would give out used ids.
+    if (!Number.isInteger(data.lastId) || data.tasks.some((t) => t.id > data.lastId)) {
+      throw new Error(`${dataFile}: lastId is missing or too low`);
+    }
     return { lastId: data.lastId, tasks: data.tasks.map((t) => ({ ...t, done: t.done === true })) };
   }
 
