@@ -87,16 +87,17 @@ function createServer(dataFile) {
   }
 
   return http.createServer((req, res) => {
-    if (req.method === 'GET' && req.url === '/health') return handleHealth(req, res);
+    // Not `new URL`: it throws on malformed request paths like `//`.
     const [pathname, ...search] = req.url.split('?');
+    if (req.method === 'GET' && pathname === '/health') return handleHealth(req, res);
     if (req.method === 'GET' && pathname === '/api/tasks') {
       return handleListTasks(req, res, new URLSearchParams(search.join('?')));
     }
-    if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
-    const taskPath = req.url.match(/^\/api\/tasks\/([^/?]+)$/);
+    if (req.method === 'POST' && pathname === '/api/tasks') return handleAddTask(req, res);
+    const taskPath = pathname.match(/^\/api\/tasks\/([^/]+)$/);
     if (req.method === 'PATCH' && taskPath) return handleUpdateTask(req, res, taskPath[1]);
     if (req.method === 'DELETE' && taskPath) return handleDeleteTask(req, res, taskPath[1]);
-    if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
+    if (req.method === 'GET' && pathname === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });
 }

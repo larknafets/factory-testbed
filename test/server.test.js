@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
@@ -45,6 +46,26 @@ test('GET /health answers ok', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(await res.json(), { status: 'ok' });
 });
+
+test('GET /health ignores a query', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/health?probe=1`);
+  assert.strictEqual(res.status, 200);
+});
+
+for (const rawPath of ['//', '//?done=true', '/%', 'http://']) {
+  test(`GET with the raw path ${rawPath} answers 404`, async (t) => {
+    const { base } = await start(t);
+    // fetch would normalize the path, http.get sends it as it is.
+    const status = await new Promise((resolve, reject) => {
+      http.get(base, { path: rawPath, agent: false }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error', reject);
+    });
+    assert.strictEqual(status, 404);
+  });
+}
 
 test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
   const { base } = await start(t);
