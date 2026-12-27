@@ -43,6 +43,15 @@ function createServer(dataFile) {
     });
   }
 
+  function handleDeleteTask(req, res, id) {
+    const tasks = readTasks();
+    const rest = tasks.filter((t) => t.id !== id);
+    if (rest.length === tasks.length) return send(res, 404, { error: 'not found' });
+    writeTasks(rest);
+    res.writeHead(204);
+    res.end();
+  }
+
   function handleAddTask(req, res) {
     let raw = '';
     req.on('data', (c) => (raw += c));
@@ -69,6 +78,7 @@ function createServer(dataFile) {
     if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
     const taskId = req.url.match(/^\/api\/tasks\/(\d+)$/);
     if (req.method === 'PATCH' && taskId) return handleSetTaskDone(req, res, Number(taskId[1]));
+    if (req.method === 'DELETE' && taskId) return handleDeleteTask(req, res, Number(taskId[1]));
     if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });

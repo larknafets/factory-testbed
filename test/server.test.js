@@ -128,3 +128,28 @@ test('the page renders titles as text, not HTML', async (t) => {
   assert.match(html, /title\.textContent = t\.title/);
   assert.doesNotMatch(html, /innerHTML = [^']|insertAdjacentHTML/);
 });
+
+function deleteTask(base, id) {
+  return fetch(`${base}/api/tasks/${id}`, { method: 'DELETE' });
+}
+
+test('DELETE /api/tasks/<id> answers 204', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'Buy milk');
+  const res = await deleteTask(base, 1);
+  assert.strictEqual(res.status, 204);
+});
+
+test('DELETE /api/tasks/<id> with an unknown id answers 404', async (t) => {
+  const { base } = await start(t);
+  const res = await deleteTask(base, 99);
+  assert.strictEqual(res.status, 404);
+});
+
+test('deleting a task keeps the ids of the others', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['a', 'b', 'c']) await addTask(base, title);
+  await deleteTask(base, 2);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.deepStrictEqual((await res.json()).map((task) => task.id), [1, 3]);
+});
