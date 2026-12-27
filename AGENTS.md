@@ -10,7 +10,7 @@ A tiny task list: a dependency-free Node server (`node:http`) with a JSON data f
 - Check: `npm test` (`node:test`, no install step, no build step)
 - `server.js`: the server and its route handlers
 - `index.html`: the single page
-- `test/`: tests, one HTTP call per behavior
+- `test/`: tests, one behavior each
 - `data/tasks.json`: task data, created on first write, not committed
 
 ## Rules that always apply

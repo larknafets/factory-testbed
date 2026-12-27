@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const http = require('node:http');
+const { once } = require('node:events');
 const { createServer } = require('../server');
 
 function newDataFile() {
@@ -37,11 +39,21 @@ async function openPage(base) {
   });
   const byId = {};
   for (const [, tag, id] of html.matchAll(/<(\w+) id="(\w+)"/g)) byId[id] = element(tag);
+  const requests = [];
   vm.runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], {
     document: { getElementById: (id) => byId[id], createElement: element },
-    fetch: (url, options) => fetch(new URL(url, base), options),
+    fetch: (url, options) => {
+      const request = fetch(new URL(url, base), options);
+      requests.push(request);
+      return request;
+    },
   });
-  return { html, byId };
+  // Lets every request the page started finish, so that none is cut off when the server closes.
+  const settled = async () => {
+    await Promise.all(requests);
+    await new Promise((r) => setTimeout(r, 20));
+  };
+  return { html, byId, settled };
 }
 
 // The page loads and reloads its list without telling anyone, so wait for the expected titles.
@@ -136,4 +148,78 @@ test('the form on the page adds a task that is still there later', async (t) => 
   await assertListed(page, ['Buy milk']);
   assert.strictEqual(page.byId.title.value, '');
   await assertListed(await openPage(base), ['Buy milk']);
+});
+
+// Sends the body in separate chunks, with a pause so that the server reads them one by one.
+async function postChunks(base, chunks) {
+  const req = http.request(`${base}/api/tasks`, { method: 'POST' });
+  const response = once(req, 'response');
+  for (const chunk of chunks) {
+    req.write(chunk);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  req.end();
+  const [res] = await response;
+  let text = '';
+  for await (const chunk of res.setEncoding('utf8')) text += chunk;
+  return { status: res.statusCode, body: JSON.parse(text) };
+}
+
+test('POST /api/tasks keeps a character that is split across two chunks', async (t) => {
+  const { base } = await start(t);
+  const body = Buffer.from(JSON.stringify({ title: 'Käse' }));
+  const cut = body.indexOf(Buffer.from('ä')) + 1;
+  const res = await postChunks(base, [body.subarray(0, cut), body.subarray(cut)]);
+  assert.strictEqual(res.status, 201);
+  assert.strictEqual(res.body.title, 'Käse');
+});
+
+test('POST /api/tasks rejects a body over the size limit and stores nothing', async (t) => {
+  const { base } = await start(t);
+  const res = await postChunks(base, [`{"title": "${'a'.repeat(40000)}`, `${'a'.repeat(40000)}"}`]);
+  assert.strictEqual(res.status, 413);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
+for (const damaged of ['[{"id":1,"title":"Buy', '', '{}']) {
+  test(`a damaged data file (${JSON.stringify(damaged)}) answers 500 and is not overwritten`, async (t) => {
+    const dataFile = newDataFile();
+    fs.writeFileSync(dataFile, damaged);
+    const { base } = await start(t, dataFile);
+    assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
+    const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: 'Call mum' }) });
+    assert.strictEqual(res.status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), damaged);
+    assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+  });
+}
+
+for (const [name, title] of [['a blank title', '  '], ['a too large title', 'a'.repeat(70000)]]) {
+  test(`the page keeps the input when the server refuses ${name}`, async (t) => {
+    const { base } = await start(t);
+    const page = await openPage(base);
+    page.byId.title.value = title;
+    await page.byId.form.listeners.submit({ preventDefault() {} });
+    await page.settled();
+    assert.strictEqual(page.byId.title.value, title);
+  });
+}
+
+test('the page keeps the shown list when loading it fails', async (t) => {
+  const dataFile = newDataFile();
+  const { base } = await start(t, dataFile);
+  await addTask(base, 'Buy milk');
+  const page = await openPage(base);
+  await assertListed(page, ['Buy milk']);
+  fs.writeFileSync(dataFile, 'damaged');
+  page.byId.title.value = 'Call mum';
+  await page.byId.form.listeners.submit({ preventDefault() {} });
+  await page.settled();
+  await assertListed(page, ['Buy milk']);
+  assert.strictEqual(page.byId.title.value, 'Call mum');
+});
+
+test('the page wraps a long title without spaces', async (t) => {
+  const { base } = await start(t);
+  assert.match(await (await fetch(`${base}/`)).text(), /li \{ overflow-wrap: anywhere; \}/);
 });
