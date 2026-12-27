@@ -1,19 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const vm = require('node:vm');
 const { setTimeout: sleep } = require('node:timers/promises');
-const { createServer } = require('../server');
-
-async function start(t) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
-  const server = createServer(dataFile);
-  await new Promise((r) => server.listen(0, r));
-  t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
-}
+const { start, addTasks } = require('../test-support/app');
 
 function element() {
   const listeners = {};
@@ -49,9 +38,7 @@ async function assertListed(page, titles) {
 
 test('GET / shows the titles of the stored tasks as a list', async (t) => {
   const { base } = await start(t);
-  for (const title of ['Walk dog', 'Buy milk']) {
-    await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
-  }
+  await addTasks(base, ['Walk dog', 'Buy milk']);
   const page = await openPage(base);
   assert.match(page.html, /<ul id="list">/);
   await assertListed(page, ['Walk dog', 'Buy milk']);
