@@ -20,6 +20,10 @@ function addTask(base, title) {
   return fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
 }
 
+function patchTask(base, id, body) {
+  return fetch(`${base}/api/tasks/${id}`, { method: 'PATCH', body });
+}
+
 async function listTasks(base) {
   return (await fetch(`${base}/api/tasks`)).json();
 }
@@ -63,6 +67,65 @@ test('GET /api/tasks lists a stored task without the flag as not done', async (t
   const { base } = await start(t, dataFile);
   assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: false }]);
 });
+
+test('PATCH /api/tasks/<id> marks only that task as done', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'Buy milk');
+  await addTask(base, 'Buy bread');
+  const res = await patchTask(base, 1, '{"done": true}');
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk', done: true });
+  assert.deepStrictEqual(await listTasks(base), [
+    { id: 1, title: 'Buy milk', done: true },
+    { id: 2, title: 'Buy bread', done: false },
+  ]);
+});
+
+test('PATCH /api/tasks/<id> opens a done task again', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'Buy milk');
+  await patchTask(base, 1, '{"done": true}');
+  const res = await patchTask(base, 1, '{"done": false}');
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk', done: false });
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: false }]);
+});
+
+test('the done flag survives a restart of the server', async (t) => {
+  const dataFile = newDataFile();
+  const before = await start(t, dataFile);
+  await addTask(before.base, 'Buy milk');
+  await patchTask(before.base, 1, '{"done": true}');
+  const after = await start(t, dataFile);
+  assert.deepStrictEqual(await listTasks(after.base), [{ id: 1, title: 'Buy milk', done: true }]);
+});
+
+test('PATCH /api/tasks/<id> answers 404 for an unknown id', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, 'Buy milk');
+  const res = await patchTask(base, 2, '{"done": true}');
+  assert.strictEqual(res.status, 404);
+});
+
+for (const [name, body] of [
+  ['a string', '{"done": "true"}'],
+  ['a number', '{"done": 1}'],
+  ['null', '{"done": null}'],
+  ['missing', '{}'],
+  ['in a body that is null', 'null'],
+  ['in a body that is an array', '[true]'],
+  ['in invalid JSON', '{"done": tru'],
+  ['in an empty body', ''],
+]) {
+  test(`PATCH /api/tasks/<id> rejects a done that is ${name}`, async (t) => {
+    const { base } = await start(t);
+    await addTask(base, 'Buy milk');
+    await patchTask(base, 1, '{"done": true}');
+    const res = await patchTask(base, 1, body);
+    assert.strictEqual(res.status, 400);
+    assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk', done: true }]);
+  });
+}
 
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
