@@ -9,7 +9,15 @@ function send(res, status, body) {
 
 function createServer(dataFile) {
   function readTasks() {
-    try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    let tasks;
+    try { tasks = JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    // Files written before the flag existed have tasks without `done`.
+    return tasks.map((task) => ({ ...task, done: task.done === true }));
+  }
+
+  function writeTasks(tasks) {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
   }
 
   function handleHealth(req, res) {
@@ -28,11 +36,26 @@ function createServer(dataFile) {
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
       const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
+      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title, done: false };
       tasks.push(task);
-      fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-      fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+      writeTasks(tasks);
       send(res, 201, task);
+    });
+  }
+
+  function handleUpdateTask(req, res, id) {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      let done;
+      try { done = JSON.parse(raw).done; } catch { done = undefined; }
+      const tasks = readTasks();
+      const task = tasks.find((t) => String(t.id) === id);
+      if (!task) return send(res, 404, { error: 'not found' });
+      if (typeof done !== 'boolean') return send(res, 400, { error: 'done must be true or false' });
+      task.done = done;
+      writeTasks(tasks);
+      send(res, 200, task);
     });
   }
 
@@ -45,6 +68,8 @@ function createServer(dataFile) {
     if (req.method === 'GET' && req.url === '/health') return handleHealth(req, res);
     if (req.method === 'GET' && req.url === '/api/tasks') return handleListTasks(req, res);
     if (req.method === 'POST' && req.url === '/api/tasks') return handleAddTask(req, res);
+    const taskPath = req.url.match(/^\/api\/tasks\/([^/?]+)$/);
+    if (req.method === 'PATCH' && taskPath) return handleUpdateTask(req, res, taskPath[1]);
     if (req.method === 'GET' && req.url === '/') return handleIndex(req, res);
     send(res, 404, { error: 'not found' });
   });
