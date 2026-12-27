@@ -12,7 +12,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { server, base: `http://127.0.0.1:${server.address().port}` };
+  return { server, dataFile, base: `http://127.0.0.1:${server.address().port}` };
 }
 
 test('GET /health answers ok', async (t) => {
@@ -77,6 +77,30 @@ test('POST /api/tasks rejects a blank title', async (t) => {
   const { base } = await start(t);
   const res = await postTask(base, { title: '  ' });
   assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks answers 413 to a body over 1 MB and stores nothing', async (t) => {
+  const { base, dataFile } = await start(t);
+  const res = await postTask(base, { title: 'x'.repeat(1_000_000) });
+  assert.strictEqual(res.status, 413);
+  assert.strictEqual(fs.existsSync(dataFile), false);
+});
+
+for (const content of ['[{"id":1,"title":"Walk', '{}']) {
+  test(`POST /api/tasks does not overwrite a data file holding ${content}`, async (t) => {
+    const { base, dataFile } = await start(t);
+    fs.writeFileSync(dataFile, content);
+    const res = await postTask(base, { title: 'Buy milk' });
+    assert.strictEqual(res.status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+  });
+}
+
+test('GET /api/tasks answers 500 when the data file is corrupt', async (t) => {
+  const { base, dataFile } = await start(t);
+  fs.writeFileSync(dataFile, 'not json');
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 500);
 });
 
 test('GET /api/tasks lists all tasks in the order they were added', async (t) => {
@@ -172,4 +196,12 @@ test('the form on the page adds a task and lists it', async (t) => {
   assert.strictEqual(elements.title.value, '');
   await assertListed(elements.list, ['Walk dog', 'Buy milk']);
   await assertStored(base, ['Walk dog', 'Buy milk']);
+});
+
+test('the form keeps the typed text when the server rejects it', async (t) => {
+  const { base } = await start(t);
+  const { elements } = await openPage(base);
+  elements.title.value = '   ';
+  await elements.form.listeners.submit({ preventDefault() {} });
+  assert.strictEqual(elements.title.value, '   ');
 });
