@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -33,6 +34,23 @@ test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
   const list = await (await fetch(`${base}/api/tasks`)).json();
   assert.deepStrictEqual(list.map((t) => t.title), ['Buy milk']);
+});
+
+test('POST /api/tasks keeps a character split across two body chunks', async (t) => {
+  const { base } = await start(t);
+  const body = Buffer.from(JSON.stringify({ title: 'Büro' }));
+  const cut = body.indexOf('ü') + 1; // between the two bytes of "ü"
+  const task = await new Promise((resolve, reject) => {
+    const req = http.request(`${base}/api/tasks`, { method: 'POST' }, async (res) => {
+      resolve(JSON.parse(Buffer.concat(await res.toArray())));
+    });
+    req.on('error', reject);
+    // Pause only once the first half is on the wire, or both halves can arrive together.
+    req.write(body.subarray(0, cut), () => setTimeout(() => req.end(body.subarray(cut)), 50));
+  });
+  assert.strictEqual(task.title, 'Büro');
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((t) => t.title), ['Büro']);
 });
 
 test('POST /api/tasks rejects a blank title', async (t) => {

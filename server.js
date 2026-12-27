@@ -22,6 +22,7 @@ function createServer(dataFile) {
 
   function handleAddTask(req, res) {
     let raw = '';
+    req.setEncoding('utf8');
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
       let title;
