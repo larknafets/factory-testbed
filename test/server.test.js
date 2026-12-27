@@ -6,8 +6,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createServer } = require('../server');
 
-async function start(t) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+function newDataFile() {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+}
+
+async function start(t, dataFile = newDataFile()) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
@@ -93,6 +96,14 @@ test('GET /api/tasks lists several tasks in the order they were added', async (t
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual((await res.json()).map((task) => task.title), ['Walk dog', 'Buy milk', 'Call mum']);
+});
+
+test('a second server on the same data file lists an added task', async (t) => {
+  const dataFile = newDataFile();
+  await addTask((await start(t, dataFile)).base, 'Buy milk');
+  const { base } = await start(t, dataFile);
+  const list = await (await fetch(`${base}/api/tasks`)).json();
+  assert.deepStrictEqual(list.map((task) => task.title), ['Buy milk']);
 });
 
 test('GET / serves the HTML page', async (t) => {
