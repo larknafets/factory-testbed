@@ -430,3 +430,19 @@ test('the form adds the entered title as an open task and empties the field', as
   assert.deepStrictEqual(await page.storedTasks(), [milk, bread]);
   assert.strictEqual(page.enteredTitle(), '');
 });
+
+for (const [action, filter, url, act, titles] of [
+  ['checking a toggle', 'open', '/api/tasks?done=false', (page) => page.toggle('Buy bread'), ['Buy salt']],
+  ['unchecking a toggle', 'done', '/api/tasks?done=true', (page) => page.toggle('Buy milk'), ['Buy eggs']],
+  ['deleting a task', 'open', '/api/tasks?done=false', (page) => page.delete('Buy bread'), ['Buy salt']],
+  ['adding a task', 'done', '/api/tasks?done=true', (page) => page.add('Buy tea'), ['Buy milk', 'Buy eggs']],
+]) {
+  test(`${action} keeps the filter ${filter}`, async (t) => {
+    const page = await openPage(t, mixedTasks);
+    await page.choose(filter);
+    await act(page);
+    assert.deepStrictEqual(page.chosenFilters(), [filter]);
+    assert.strictEqual(page.requests.at(-1), `GET ${url}`);
+    assert.deepStrictEqual(page.titles(), titles);
+  });
+}
