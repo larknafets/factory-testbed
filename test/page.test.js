@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const vm = require('node:vm');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { start, addTasks } = require('../test-support/app');
@@ -57,4 +58,27 @@ test('the form on the page adds a task that is still listed on the next visit', 
   await assertListed(page, ['Buy milk']);
   assert.strictEqual(page.elements.title.value, '');
   await assertListed(await openPage(base), ['Buy milk']);
+});
+
+test('the form keeps the typed title when the task cannot be saved', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { base, dataFile } = await start(t);
+  const page = await openPage(base);
+  await sleep(200);
+  fs.writeFileSync(dataFile, 'not json');
+
+  page.elements.title.value = 'Buy milk';
+  await page.elements.form.dispatch('submit', { preventDefault() {} });
+
+  assert.strictEqual(page.elements.title.value, 'Buy milk');
+});
+
+test('the page runs without a script error when the tasks cannot be loaded', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { base, dataFile } = await start(t);
+  fs.writeFileSync(dataFile, 'not json');
+  const page = await openPage(base);
+  // A rejection in the page script fails this test while it is still waiting.
+  await sleep(200);
+  assert.deepStrictEqual(page.elements.list.children, []);
 });
