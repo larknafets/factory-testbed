@@ -190,3 +190,9 @@ test('a task added to a plain-array data file gets the next id', async (t) => {
   const res = await addTask(base, 'New');
   assert.strictEqual((await res.json()).id, 5);
 });
+
+test('the page gives each task a delete control that deletes it', async (t) => {
+  const html = await page(t);
+  assert.match(html, /dataset\.action = 'delete'/);
+  assert.match(html, /fetch\(`\/api\/tasks\/\$\{t\.id\}`, \{ method: 'DELETE' \}\)/);
+});

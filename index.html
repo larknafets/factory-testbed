@@ -22,7 +22,14 @@
           await fetch(`/api/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ done: !t.done }) });
           load();
         });
-        li.append(title, ' ', toggle);
+        const remove = document.createElement('button');
+        remove.dataset.action = 'delete';
+        remove.textContent = 'Delete';
+        remove.addEventListener('click', async () => {
+          await fetch(`/api/tasks/${t.id}`, { method: 'DELETE' });
+          load();
+        });
+        li.append(title, ' ', toggle, ' ', remove);
         list.append(li);
       }
     }
