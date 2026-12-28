@@ -160,3 +160,34 @@ test('POST /api/tasks answers 413 to a body over 1 MiB and stores nothing', asyn
   assert.strictEqual(res.status, 413);
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
 });
+
+test('the page keeps the typed title when adding it fails', async (t) => {
+  const { base, dataFile } = await start(t);
+  await addTask(base, { title: 'Walk dog' });
+  const page = await openPage(base);
+  await assertListed(page, ['Walk dog']);
+  fs.writeFileSync(dataFile, 'damaged');
+  page.input.value = 'Buy milk';
+  await page.form.onsubmit({ preventDefault() {} });
+  assert.strictEqual(page.input.value, 'Buy milk');
+});
+
+test('the page labels the input and wraps long titles', async (t) => {
+  const { base } = await start(t);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<input id="title" aria-label="New task"/);
+  assert.match(html, /li \{ overflow-wrap: anywhere; \}/);
+});
+
+test('the page copes with a list that cannot be read', async (t) => {
+  const { base, dataFile } = await start(t);
+  fs.writeFileSync(dataFile, 'damaged');
+  const errors = [];
+  const onError = (err) => errors.push(err);
+  process.on('unhandledRejection', onError);
+  t.after(() => process.off('unhandledRejection', onError));
+  const page = await openPage(base);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepStrictEqual(errors, []);
+  assert.deepStrictEqual(page.titles(), []);
+});
