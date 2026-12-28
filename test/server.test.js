@@ -13,6 +13,10 @@ async function start(t) {
   return { base: `http://127.0.0.1:${server.address().port}` };
 }
 
+function addTask(base, body) {
+  return fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify(body) });
+}
+
 test('GET /health answers ok', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/health`);
@@ -23,11 +27,7 @@ test('GET /health answers ok', async (t) => {
 test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
   const { base } = await start(t);
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
-  const res = await fetch(`${base}/api/tasks`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: 'Buy milk' }),
-  });
+  const res = await addTask(base, { title: 'Buy milk' });
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
   const list = await (await fetch(`${base}/api/tasks`)).json();
@@ -37,7 +37,7 @@ test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
 test('GET /api/tasks lists all tasks in the order they were added', async (t) => {
   const { base } = await start(t);
   for (const title of ['Walk dog', 'Buy milk', 'Call mum']) {
-    await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
+    await addTask(base, { title });
   }
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
@@ -50,13 +50,13 @@ test('GET /api/tasks lists all tasks in the order they were added', async (t) =>
 
 test('POST /api/tasks rejects a missing title', async (t) => {
   const { base } = await start(t);
-  const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({}) });
+  const res = await addTask(base, {});
   assert.strictEqual(res.status, 400);
 });
 
 test('POST /api/tasks rejects a blank title', async (t) => {
   const { base } = await start(t);
-  const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: '  ' }) });
+  const res = await addTask(base, { title: '  ' });
   assert.strictEqual(res.status, 400);
 });
 
