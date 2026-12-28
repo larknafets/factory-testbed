@@ -163,7 +163,7 @@ test('the form on the page at / adds a task', async (t) => {
   const { html, byId } = await openPage(base);
   const form = html.match(/<form id="form">([\s\S]*?)<\/form>/)[1];
   assert.match(form, /<input id="title"/);
-  assert.match(form, /<button(?![^>]*type="(?:button|reset)")[^>]*>/);
+  assert.match(form, /<button(?![^>]*\stype\s*=\s*["']?(?:button|reset)\b)[^>]*>/i);
 
   byId.title.value = 'Buy milk';
   let prevented = false;
