@@ -24,9 +24,20 @@ function addTask(base, body) {
 }
 
 // Runs the inline script of the served page against a stub DOM and a stub API.
-async function openPage(base, titles) {
+// `page.fail.GET` or `page.fail.POST` replaces the stub's answer to that method;
+// with `real` the script talks to the server at `base` instead.
+async function openPage(base, titles, { fail = {}, real = false } = {}) {
   const html = await (await fetch(`${base}/`)).text();
-  const settle = () => new Promise((r) => setImmediate(r));
+  const pending = [];
+  const track = (promise) => (pending.push(promise), promise);
+  async function settle() {
+    let seen;
+    do {
+      seen = pending.length;
+      await Promise.allSettled(pending);
+      await new Promise((r) => setImmediate(r));
+    } while (pending.length > seen);
+  }
   const element = (tag) => ({
     tag, children: [], listeners: {}, value: '', textContent: '',
     append(...nodes) { this.children.push(...nodes); },
@@ -39,23 +50,32 @@ async function openPage(base, titles) {
   const posts = [];
   async function stubFetch(url, options = {}) {
     assert.strictEqual(url, '/api/tasks');
+    const failure = fail[options.method ?? 'GET'];
+    if (failure) return failure();
     if (options.method === 'POST') {
       const body = JSON.parse(options.body);
       posts.push(body);
-      await settle();
+      await new Promise((r) => setImmediate(r));
       stored.push(body.title);
     }
     const tasks = stored.map((title, i) => ({ id: i + 1, title }));
-    return { json: async () => tasks };
+    return { ok: true, status: 200, json: async () => tasks };
+  }
+  async function realFetch(url, options) {
+    const res = await fetch(`${base}${url}`, options);
+    return { ok: res.ok, status: res.status, json: () => track(res.json()) };
   }
   vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
     document: { getElementById: (id) => byId[id] ?? null, createElement: element },
-    fetch: stubFetch,
+    fetch: (url, options) => track((real ? realFetch : stubFetch)(url, options)),
   });
   await settle();
   return {
     html,
     posts,
+    fail,
+    loadError: () => byId.loadError.textContent,
+    addError: () => byId.addError.textContent,
     input: byId.title,
     listed: () => byId.list.children.map((c) => [c.tag, c.textContent]),
     async submit() {
@@ -215,4 +235,78 @@ test('a write that fails halfway keeps the stored tasks', async (t) => {
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 1, title: 'Buy milk' }]);
   assert.deepStrictEqual(fs.readdirSync(path.dirname(dataFile)), ['tasks.json']);
   assert.strictEqual((await addTask(base, { title: 'Water plants' })).status, 201);
+});
+
+// What the server answers when the data file is damaged or the task cannot be saved.
+const errorAnswer = (status, error) => () => ({ ok: false, status, json: async () => ({ error }) });
+
+const failedAdds = {
+  'a 500 answer': errorAnswer(500, 'task not saved'),
+  'a 400 answer': errorAnswer(400, 'title required'),
+  'a non-JSON error body': () => ({ ok: false, status: 502, json: async () => JSON.parse('<html>') }),
+  'a network error': () => Promise.reject(new TypeError('fetch failed')),
+};
+
+for (const [name, answer] of Object.entries(failedAdds)) {
+  test(`adding a task that gets ${name} keeps the title and the list until a retry works`, async (t) => {
+    const { base } = await start(t);
+    const page = await openPage(base, ['Buy milk']);
+    page.fail.POST = answer;
+    page.input.value = 'Water plants';
+    await page.submit();
+    assert.strictEqual(page.addError(), 'Could not add the task.');
+    assert.strictEqual(page.input.value, 'Water plants');
+    assert.deepStrictEqual(page.listed(), [['li', 'Buy milk']]);
+
+    delete page.fail.POST;
+    await page.submit();
+    assert.strictEqual(page.addError(), '');
+    assert.strictEqual(page.input.value, '');
+    assert.deepStrictEqual(page.listed(), [['li', 'Buy milk'], ['li', 'Water plants']]);
+  });
+}
+
+const failedLoads = {
+  'a 500 answer': errorAnswer(500, 'task data unreadable'),
+  'a non-JSON error body': failedAdds['a non-JSON error body'],
+  'a network error': failedAdds['a network error'],
+  'an unreadable 200 body': () => ({ ok: true, status: 200, json: async () => JSON.parse('[{') }),
+};
+
+for (const [name, answer] of Object.entries(failedLoads)) {
+  test(`a reload after adding that gets ${name} keeps the list until a later one works`, async (t) => {
+    const { base } = await start(t);
+    const page = await openPage(base, ['Buy milk']);
+    page.fail.GET = answer;
+    page.input.value = 'Water plants';
+    await page.submit();
+    // The task is stored, so the title goes: keeping it would invite a duplicate.
+    assert.strictEqual(page.input.value, '');
+    assert.strictEqual(page.addError(), '');
+    assert.strictEqual(page.loadError(), 'Could not load the tasks.');
+    assert.deepStrictEqual(page.listed(), [['li', 'Buy milk']]);
+
+    delete page.fail.GET;
+    page.input.value = 'Answer mail';
+    await page.submit();
+    assert.strictEqual(page.loadError(), '');
+    assert.strictEqual(page.listed().length, 3);
+  });
+
+  test(`a first load that gets ${name} shows a message`, async (t) => {
+    const { base } = await start(t);
+    const page = await openPage(base, [], { fail: { GET: answer } });
+    assert.strictEqual(page.loadError(), 'Could not load the tasks.');
+  });
+}
+
+test('with a damaged data file the page reports both failures and keeps the title', async (t) => {
+  const { base, dataFile } = await start(t);
+  fs.writeFileSync(dataFile, '{}');
+  const page = await openPage(base, [], { real: true });
+  assert.strictEqual(page.loadError(), 'Could not load the tasks.');
+  page.input.value = 'Water plants';
+  await page.submit();
+  assert.strictEqual(page.addError(), 'Could not add the task.');
+  assert.strictEqual(page.input.value, 'Water plants');
 });
