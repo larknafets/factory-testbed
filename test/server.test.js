@@ -12,7 +12,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}`, server };
+  return { base: `http://127.0.0.1:${server.address().port}`, server, dataFile };
 }
 
 function addTask(base, body) {
@@ -132,4 +132,31 @@ test('the page lists the stored tasks and the one added through the form', async
 
   assert.ok(defaultPrevented, 'the browser must not reload the page on submit');
   await assertListed(page, ['Walk dog', 'Buy milk']);
+});
+
+test('a damaged data file answers 500 and is not overwritten', async (t) => {
+  const { base, dataFile } = await start(t);
+  for (const damaged of ['[{"id":1,"title":"Walk', '{}']) {
+    fs.writeFileSync(dataFile, damaged);
+    assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
+    assert.strictEqual((await addTask(base, { title: 'Buy milk' })).status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), damaged);
+  }
+});
+
+test('POST /api/tasks answers 500 when the task cannot be written and keeps serving', async (t) => {
+  const { base, dataFile } = await start(t);
+  const dir = path.dirname(dataFile);
+  fs.chmodSync(dir, 0o500);
+  t.after(() => fs.chmodSync(dir, 0o700));
+  assert.strictEqual((await addTask(base, { title: 'Buy milk' })).status, 500);
+  fs.chmodSync(dir, 0o700);
+  assert.strictEqual((await addTask(base, { title: 'Buy milk' })).status, 201);
+});
+
+test('POST /api/tasks answers 413 to a body over 1 MiB and stores nothing', async (t) => {
+  const { base } = await start(t);
+  const res = await addTask(base, { title: 'a'.repeat(1024 * 1024) });
+  assert.strictEqual(res.status, 413);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
 });
