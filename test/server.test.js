@@ -12,7 +12,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile };
 }
 
 function addTask(base, body) {
@@ -160,4 +160,28 @@ test('POST /api/tasks keeps a multibyte character split across chunks', async (t
     setTimeout(() => req.end(body.subarray(cut)), 50);
   });
   assert.strictEqual(task.title, 'Café');
+});
+
+for (const [name, content] of [
+  ['unparsable', '[{"id":1,"title":"Buy'],
+  ['not an array', '{}'],
+  ['an array holding a non-task', '[null]'],
+]) {
+  test(`a data file that is ${name} answers 500 and stays untouched`, async (t) => {
+    const { base, dataFile } = await start(t);
+    fs.writeFileSync(dataFile, content);
+    for (const res of [await addTask(base, { title: 'Buy milk' }), await fetch(`${base}/api/tasks`)]) {
+      assert.strictEqual(res.status, 500);
+      assert.deepStrictEqual(await res.json(), { error: 'task data unreadable' });
+    }
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+    assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+  });
+}
+
+test('a data file that cannot be read answers 500', async (t) => {
+  const { base, dataFile } = await start(t);
+  fs.mkdirSync(dataFile);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 500);
 });
