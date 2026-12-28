@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -76,6 +77,29 @@ test('GET /api/tasks answers all tasks in the order they were added', async (t) 
     { id: 2, title: 'Buy milk' },
     { id: 3, title: 'Call mum' },
   ]);
+});
+
+// The pause between writes makes the server read every chunk on its own.
+async function postInChunks(base, chunks) {
+  const req = http.request(`${base}/api/tasks`, { method: 'POST' });
+  const status = new Promise((resolve, reject) => {
+    req.on('response', (res) => resolve(res.resume().statusCode));
+    req.on('error', reject);
+  });
+  for (const chunk of chunks) {
+    req.write(chunk);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  req.end();
+  return status;
+}
+
+test('POST /api/tasks keeps a character split across two chunks', async (t) => {
+  const { base } = await start(t);
+  const body = Buffer.from(JSON.stringify({ title: 'Café für Zoë' }));
+  const split = body.indexOf('é') + 1;
+  assert.strictEqual(await postInChunks(base, [body.subarray(0, split), body.subarray(split)]), 201);
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Café für Zoë' }]);
 });
 
 test('GET / serves the HTML page', async (t) => {
