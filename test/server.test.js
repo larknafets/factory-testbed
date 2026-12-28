@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -11,7 +12,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile };
 }
 
 function addTask(base, body) {
@@ -130,4 +131,71 @@ test('the page at / has a form that adds a task', async (t) => {
   assert.strictEqual(byId.get('title').value, '');
   assert.deepStrictEqual(await listTitles(base), ['Buy milk']);
   await assertListItems(byId.get('list'), ['Buy milk']);
+});
+
+test('POST /api/tasks rejects a title that is not a string', async (t) => {
+  const { base } = await start(t);
+  for (const title of [{}, 123, true, ['Buy milk']]) {
+    assert.strictEqual((await addTask(base, { title })).status, 400, JSON.stringify(title));
+  }
+  assert.deepStrictEqual(await listTitles(base), []);
+});
+
+test('a damaged data file answers 500 and is not overwritten', async (t) => {
+  const { base, dataFile } = await start(t);
+  t.mock.method(console, 'error', () => {});
+  for (const damaged of ['[{"id":1,"title":"Walk', '{}']) {
+    fs.writeFileSync(dataFile, damaged);
+    assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
+    assert.strictEqual((await addTask(base, { title: 'Buy milk' })).status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), damaged);
+  }
+});
+
+test('a failing write answers 500 and the next add succeeds', async (t) => {
+  const { base } = await start(t);
+  t.mock.method(console, 'error', () => {});
+  const write = t.mock.method(fs, 'writeFileSync', () => { throw new Error('disk full'); });
+  assert.strictEqual((await addTask(base, { title: 'Buy milk' })).status, 500);
+  write.mock.restore();
+  assert.strictEqual((await addTask(base, { title: 'Buy milk' })).status, 201);
+});
+
+test('POST /api/tasks keeps a character split between two chunks', async (t) => {
+  const { base } = await start(t);
+  const body = Buffer.from(JSON.stringify({ title: 'Käse' }));
+  const cut = body.indexOf(0xc3) + 1;
+  const task = await new Promise((resolve, reject) => {
+    const req = http.request(`${base}/api/tasks`, { method: 'POST' }, (res) => {
+      let raw = '';
+      res.on('data', (c) => (raw += c));
+      res.on('end', () => resolve(JSON.parse(raw)));
+    });
+    req.on('error', reject);
+    req.write(body.subarray(0, cut));
+    setTimeout(() => req.end(body.subarray(cut)), 50);
+  });
+  assert.strictEqual(task.title, 'Käse');
+});
+
+test('POST /api/tasks answers 413 to a body over 64 KiB', async (t) => {
+  const { base } = await start(t);
+  const res = await addTask(base, { title: 'a'.repeat(64 * 1024) });
+  assert.strictEqual(res.status, 413);
+  assert.deepStrictEqual(await listTitles(base), []);
+});
+
+test('the form keeps the typed title when adding fails', async (t) => {
+  const { base } = await start(t);
+  const { byId } = await openPage(base);
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(fs, 'writeFileSync', () => { throw new Error('disk full'); });
+  byId.get('title').value = 'Buy milk';
+  await byId.get('form').listeners.submit({ preventDefault: () => {} });
+  assert.strictEqual(byId.get('title').value, 'Buy milk');
+});
+
+test('the page at / wraps a long title without spaces', async (t) => {
+  const { base } = await start(t);
+  assert.match(await (await fetch(`${base}/`)).text(), /li \{ overflow-wrap: anywhere; \}/);
 });

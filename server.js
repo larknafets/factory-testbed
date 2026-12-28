@@ -2,6 +2,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const MAX_BODY_BYTES = 64 * 1024;
+
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -9,7 +11,20 @@ function send(res, status, body) {
 
 function createServer(dataFile) {
   function readTasks() {
-    try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    let tasks;
+    try {
+      tasks = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+    if (!Array.isArray(tasks)) throw new Error(`${dataFile} does not hold a task list`);
+    return tasks;
+  }
+
+  function sendStorageError(res, error) {
+    console.error(error);
+    send(res, 500, { error: 'storage failed' });
   }
 
   function handleHealth(req, res) {
@@ -17,22 +32,36 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res) {
-    send(res, 200, readTasks());
+    try {
+      send(res, 200, readTasks());
+    } catch (error) {
+      sendStorageError(res, error);
+    }
   }
 
   function handleAddTask(req, res) {
-    let raw = '';
-    req.on('data', (c) => (raw += c));
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+    });
     req.on('end', () => {
+      if (size > MAX_BODY_BYTES) return send(res, 413, { error: 'body too large' });
       let title;
-      try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
+      try { title = JSON.parse(Buffer.concat(chunks).toString('utf8')).title; } catch { title = ''; }
+      title = typeof title === 'string' ? title.trim() : '';
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
-      const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
-      tasks.push(task);
-      fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-      fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
-      send(res, 201, task);
+      try {
+        const tasks = readTasks();
+        const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
+        tasks.push(task);
+        fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+        fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+        send(res, 201, task);
+      } catch (error) {
+        sendStorageError(res, error);
+      }
     });
   }
 
