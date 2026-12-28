@@ -29,7 +29,7 @@ test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
     body: JSON.stringify({ title: 'Buy milk' }),
   });
   assert.strictEqual(res.status, 201);
-  assert.strictEqual((await res.json()).title, 'Buy milk');
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
   const list = await (await fetch(`${base}/api/tasks`)).json();
   assert.deepStrictEqual(list.map((t) => t.title), ['Buy milk']);
 });
