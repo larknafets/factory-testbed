@@ -16,7 +16,8 @@ async function start(t) {
 }
 
 const post = (base, body) => fetch(`${base}/api/tasks`, { method: 'POST', body });
-const listTasks = async (base) => (await fetch(`${base}/api/tasks`)).json();
+const getTasks = (base) => fetch(`${base}/api/tasks`);
+const listTasks = async (base) => (await getTasks(base)).json();
 
 test('GET /health answers ok', async (t) => {
   const { base } = await start(t);
@@ -27,33 +28,17 @@ test('GET /health answers ok', async (t) => {
 
 test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
   const { base } = await start(t);
-  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
-  const res = await fetch(`${base}/api/tasks`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: 'Buy milk' }),
-  });
-  assert.strictEqual(res.status, 201);
-  assert.strictEqual((await res.json()).title, 'Buy milk');
-  const list = await (await fetch(`${base}/api/tasks`)).json();
-  assert.deepStrictEqual(list.map((t) => t.title), ['Buy milk']);
-});
-
-test('POST /api/tasks rejects an empty title', async (t) => {
-  const { base } = await start(t);
-  const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: '  ' }) });
-  assert.strictEqual(res.status, 400);
-});
-
-test('POST /api/tasks answers 201 with the stored task', async (t) => {
-  const { base } = await start(t);
+  assert.deepStrictEqual(await listTasks(base), []);
   const res = await post(base, JSON.stringify({ title: 'Buy milk' }));
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk' }]);
 });
 
 for (const [name, body] of [
   ['a missing title', '{}'],
+  ['a blank title', '{"title":"  "}'],
+  ['an empty title', '{"title":""}'],
   ['an empty body', ''],
   ['an unreadable body', '{not json'],
 ]) {
@@ -70,7 +55,7 @@ test('GET /api/tasks answers all tasks in the order they were added', async (t) 
   for (const title of ['Walk dog', 'Buy milk', 'Call mum']) {
     await post(base, JSON.stringify({ title }));
   }
-  const res = await fetch(`${base}/api/tasks`);
+  const res = await getTasks(base);
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(await res.json(), [
     { id: 1, title: 'Walk dog' },
