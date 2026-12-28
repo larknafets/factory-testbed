@@ -13,6 +13,9 @@ async function start(t) {
   return { base: `http://127.0.0.1:${server.address().port}` };
 }
 
+const post = (base, body) => fetch(`${base}/api/tasks`, { method: 'POST', body });
+const listTasks = async (base) => (await fetch(`${base}/api/tasks`)).json();
+
 test('GET /health answers ok', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/health`);
@@ -38,6 +41,40 @@ test('POST /api/tasks rejects an empty title', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: '  ' }) });
   assert.strictEqual(res.status, 400);
+});
+
+test('POST /api/tasks answers 201 with the stored task', async (t) => {
+  const { base } = await start(t);
+  const res = await post(base, JSON.stringify({ title: 'Buy milk' }));
+  assert.strictEqual(res.status, 201);
+  assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
+});
+
+for (const [name, body] of [
+  ['a missing title', '{}'],
+  ['an empty body', ''],
+  ['an unreadable body', '{not json'],
+]) {
+  test(`POST /api/tasks rejects ${name}`, async (t) => {
+    const { base } = await start(t);
+    const res = await post(base, body);
+    assert.strictEqual(res.status, 400);
+    assert.deepStrictEqual(await listTasks(base), []);
+  });
+}
+
+test('GET /api/tasks answers all tasks in the order they were added', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['Walk dog', 'Buy milk', 'Call mum']) {
+    await post(base, JSON.stringify({ title }));
+  }
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), [
+    { id: 1, title: 'Walk dog' },
+    { id: 2, title: 'Buy milk' },
+    { id: 3, title: 'Call mum' },
+  ]);
 });
 
 test('GET / serves the HTML page', async (t) => {
