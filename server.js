@@ -44,10 +44,13 @@ function createServer(dataFile) {
       if (!tasks) return sendUnreadable(res);
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
       tasks.push(task);
+      const draft = `${dataFile}.tmp`; // a failed write must not truncate the stored tasks
       try {
         fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-        fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+        fs.writeFileSync(draft, JSON.stringify(tasks, null, 2));
+        fs.renameSync(draft, dataFile);
       } catch {
+        try { fs.rmSync(draft, { force: true }); } catch {} // the folder itself may be unusable
         return send(res, 500, { error: 'task not saved' });
       }
       send(res, 201, task);

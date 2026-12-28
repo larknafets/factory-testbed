@@ -200,3 +200,19 @@ test('a data folder that cannot be created answers 500 and the server stays up',
   fs.unlinkSync(folder);
   assert.strictEqual((await addTask(base, { title: 'Buy milk' })).status, 201);
 });
+
+test('a write that fails halfway keeps the stored tasks', async (t) => {
+  const { base, dataFile } = await start(t);
+  await addTask(base, { title: 'Buy milk' });
+  const write = fs.writeFileSync;
+  // A full disk: the file is opened and truncated, part of the data lands, then ENOSPC.
+  const full = t.mock.method(fs, 'writeFileSync', (file, data) => {
+    write(file, data.slice(0, 5));
+    throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+  });
+  assert.strictEqual((await addTask(base, { title: 'Water plants' })).status, 500);
+  full.mock.restore();
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), [{ id: 1, title: 'Buy milk' }]);
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(dataFile)), ['tasks.json']);
+  assert.strictEqual((await addTask(base, { title: 'Water plants' })).status, 201);
+});
