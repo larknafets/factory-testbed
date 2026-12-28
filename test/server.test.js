@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -11,7 +12,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, server };
 }
 
 function addTask(base, body) {
@@ -73,6 +74,23 @@ test('GET /api/tasks lists all tasks in the order they were added', async (t) =>
     { id: 2, title: 'Buy milk' },
     { id: 3, title: 'Call mum' },
   ]);
+});
+
+test('POST /api/tasks keeps a character that arrives split over two chunks', async (t) => {
+  const { base, server } = await start(t);
+  const body = Buffer.from('{"title":"Café"}');
+  const split = body.indexOf('é') + 1;
+  const req = http.request(`${base}/api/tasks`, { method: 'POST' });
+  // Send the rest only once the server has read the first part, so the two cannot merge.
+  server.once('request', (incoming) => incoming.once('data', () => req.end(body.subarray(split))));
+  const response = new Promise((resolve, reject) => req.on('response', resolve).on('error', reject));
+  req.write(body.subarray(0, split));
+  const res = await response;
+  res.setEncoding('utf8');
+  let answer = '';
+  for await (const chunk of res) answer += chunk;
+  assert.strictEqual(res.statusCode, 201);
+  assert.deepStrictEqual(JSON.parse(answer), { id: 1, title: 'Café' });
 });
 
 test('POST /api/tasks rejects a missing title', async (t) => {
