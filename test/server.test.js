@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -141,4 +142,22 @@ test('submit prevents default, POSTs the title, clears the input and reloads the
   assert.deepStrictEqual(page.posts, [{ title: 'Water plants' }]);
   assert.strictEqual(page.input.value, '');
   assert.deepStrictEqual(page.listed(), [['li', 'Buy milk'], ['li', 'Water plants']]);
+});
+
+test('POST /api/tasks keeps a multibyte character split across chunks', async (t) => {
+  const { base } = await start(t);
+  const body = Buffer.from(JSON.stringify({ title: 'Café' }));
+  const cut = body.indexOf(Buffer.from('é')) + 1;
+  const task = await new Promise((resolve, reject) => {
+    const req = http.request(`${base}/api/tasks`, { method: 'POST' }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve(JSON.parse(text)));
+    });
+    req.on('error', reject);
+    req.write(body.subarray(0, cut));
+    setTimeout(() => req.end(body.subarray(cut)), 50);
+  });
+  assert.strictEqual(task.title, 'Café');
 });
