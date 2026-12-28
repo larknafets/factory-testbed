@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { createServer } = require('../server');
 
 async function start(t) {
@@ -11,6 +12,36 @@ async function start(t) {
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
   return { base: `http://127.0.0.1:${server.address().port}` };
+}
+
+function addTask(base, body) {
+  return fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// Runs the served page script against a fake document with the three elements it uses.
+async function openPage(base) {
+  const html = await (await fetch(`${base}/`)).text();
+  const list = {
+    children: [],
+    set innerHTML(value) { this.children = []; },
+    append(child) { this.children.push(child); },
+  };
+  const form = { addEventListener(type, listener) { this[`on${type}`] = listener; } };
+  const input = { value: '' };
+  const elements = { form, title: input, list };
+  vm.runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], {
+    document: { getElementById: (id) => elements[id], createElement: () => ({}) },
+    fetch: (url, options) => fetch(new URL(url, base), options),
+  });
+  return { form, input, titles: () => list.children.map((li) => li.textContent) };
+}
+
+// The page does not tell when it has finished listing, so wait for the titles.
+async function assertListed(page, expected) {
+  for (let i = 0; i < 100 && page.titles().join() !== expected.join(); i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.deepStrictEqual(page.titles(), expected);
 }
 
 test('GET /health answers ok', async (t) => {
@@ -23,11 +54,7 @@ test('GET /health answers ok', async (t) => {
 test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
   const { base } = await start(t);
   assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
-  const res = await fetch(`${base}/api/tasks`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: 'Buy milk' }),
-  });
+  const res = await addTask(base, { title: 'Buy milk' });
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
   const list = await (await fetch(`${base}/api/tasks`)).json();
@@ -37,7 +64,7 @@ test('POST /api/tasks adds a task and GET /api/tasks lists it', async (t) => {
 test('GET /api/tasks lists all tasks in the order they were added', async (t) => {
   const { base } = await start(t);
   for (const title of ['Walk dog', 'Buy milk', 'Call mum']) {
-    await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
+    await addTask(base, { title });
   }
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
@@ -50,13 +77,13 @@ test('GET /api/tasks lists all tasks in the order they were added', async (t) =>
 
 test('POST /api/tasks rejects a missing title', async (t) => {
   const { base } = await start(t);
-  const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({}) });
+  const res = await addTask(base, {});
   assert.strictEqual(res.status, 400);
 });
 
 test('POST /api/tasks rejects a blank title', async (t) => {
   const { base } = await start(t);
-  const res = await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: '  ' }) });
+  const res = await addTask(base, { title: '  ' });
   assert.strictEqual(res.status, 400);
 });
 
@@ -68,12 +95,23 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
 
-test('GET / has a form that adds a task and a list of the titles', async (t) => {
+test('GET / has a form that adds a task and a list', async (t) => {
   const { base } = await start(t);
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /<form id="form">.*<input id="title".*<button>Add<\/button><\/form>/);
   assert.match(html, /<ul id="list"><\/ul>/);
-  assert.match(html, /getElementById\('form'\)\.addEventListener\('submit'/);
-  assert.match(html, /fetch\('\/api\/tasks', \{ method: 'POST', body: JSON\.stringify\(\{ title: input\.value \}\) \}\)/);
-  assert.match(html, /li\.textContent = t\.title/);
+});
+
+test('the page lists the stored tasks and the one added through the form', async (t) => {
+  const { base } = await start(t);
+  await addTask(base, { title: 'Walk dog' });
+  const page = await openPage(base);
+  await assertListed(page, ['Walk dog']);
+
+  page.input.value = 'Buy milk';
+  let defaultPrevented = false;
+  await page.form.onsubmit({ preventDefault: () => { defaultPrevented = true; } });
+
+  assert.ok(defaultPrevented, 'the browser must not reload the page on submit');
+  await assertListed(page, ['Walk dog', 'Buy milk']);
 });
