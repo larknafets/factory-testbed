@@ -185,3 +185,18 @@ test('a data file that cannot be read answers 500', async (t) => {
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 500);
 });
+
+test('a data folder that cannot be created answers 500 and the server stays up', async (t) => {
+  const { base, dataFile } = await start(t);
+  // A dangling link: reading finds nothing, creating the folder fails, even as root.
+  const folder = path.dirname(dataFile);
+  fs.rmdirSync(folder);
+  fs.symlinkSync(path.join(`${folder}-missing`, 'gone'), folder);
+  const res = await addTask(base, { title: 'Buy milk' });
+  assert.strictEqual(res.status, 500);
+  assert.deepStrictEqual(await res.json(), { error: 'task not saved' });
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+
+  fs.unlinkSync(folder);
+  assert.strictEqual((await addTask(base, { title: 'Buy milk' })).status, 201);
+});
