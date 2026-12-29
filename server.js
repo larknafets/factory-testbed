@@ -9,7 +9,26 @@ function send(res, status, body) {
 
 function createServer(dataFile) {
   function readTasks() {
-    try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    let raw;
+    try {
+      raw = fs.readFileSync(dataFile, 'utf8');
+    } catch (err) {
+      if (err.code === 'ENOENT') return [];
+      throw err;
+    }
+    const tasks = JSON.parse(raw);
+    if (!Array.isArray(tasks)) throw new Error(`${dataFile} does not hold a task list`);
+    return tasks;
+  }
+
+  // Answers 500 and returns undefined if the stored tasks cannot be read.
+  function readTasksOrFail(res) {
+    try {
+      return readTasks();
+    } catch (err) {
+      console.error(err);
+      send(res, 500, { error: 'cannot read tasks' });
+    }
   }
 
   function handleHealth(req, res) {
@@ -17,7 +36,8 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res) {
-    send(res, 200, readTasks());
+    const tasks = readTasksOrFail(res);
+    if (tasks) send(res, 200, tasks);
   }
 
   function handleAddTask(req, res) {
@@ -27,7 +47,8 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      const tasks = readTasks();
+      const tasks = readTasksOrFail(res);
+      if (!tasks) return;
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
       tasks.push(task);
       fs.mkdirSync(path.dirname(dataFile), { recursive: true });

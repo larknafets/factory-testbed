@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const { newDataFile, start, postTask } = require('../test-support/server');
 
 async function listTasks(base) {
@@ -62,4 +63,25 @@ test('GET / serves the HTML page', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+});
+
+for (const [name, content] of [['unparsable', '[{"id":1,'], ['not a list', '{"id":1}']]) {
+  test(`a data file that is ${name} answers 500 and stays untouched`, async (t) => {
+    const dataFile = newDataFile();
+    fs.writeFileSync(dataFile, content);
+    const { base } = await start(t, dataFile);
+    assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
+    assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+    assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+  });
+}
+
+test('a data file that cannot be read answers 500', async (t) => {
+  const dataFile = newDataFile();
+  fs.mkdirSync(dataFile); // reading a directory fails with an error other than "not found"
+  const { base } = await start(t, dataFile);
+  assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
+  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 500);
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
 });
