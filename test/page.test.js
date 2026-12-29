@@ -67,7 +67,8 @@ test('submitting the form on the page adds a task', async (t) => {
   const { base, html, elements, items } = await openPage(t, ['Walk dog']);
   const [, form] = html.match(/<form id="form">([\s\S]*?)<\/form>/);
   assert.match(form, /<input id="title"/);
-  assert.match(form, /<button>/); // a button without a type submits its form
+  // a button submits its form unless its type says otherwise
+  assert.match(form, /<button(?![^>]*\stype="(button|reset)")[\s>]/);
   await eventually(() => assert.deepStrictEqual(items(), [['li', 'Walk dog']]));
 
   elements.title.value = 'Buy milk';
