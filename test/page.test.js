@@ -136,3 +136,9 @@ test('a list that fails to load when the page opens raises no error', async (t) 
   await failedListLoad(answers);
   assert.deepStrictEqual(items(), []);
 });
+
+test('the page wraps a long title without spaces', async (t) => {
+  const { html, items } = await openPage(t, ['a'.repeat(120)]);
+  await eventually(() => assert.strictEqual(items().length, 1));
+  assert.match(html, /li \{ overflow-wrap: anywhere; \}/);
+});
