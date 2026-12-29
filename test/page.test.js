@@ -1,8 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const vm = require('node:vm');
 const { setTimeout: sleep } = require('node:timers/promises');
-const { start, postTask } = require('../test-support/server');
+const { newDataFile, start, postTask } = require('../test-support/server');
 
 // Just enough DOM for the page script. Only ids present in the served markup exist.
 function createElement(tag) {
@@ -25,8 +26,8 @@ function createElement(tag) {
 }
 
 // Serves the page, runs its script against the fake DOM and the real API.
-async function openPage(t, titles = []) {
-  const { base } = await start(t);
+async function openPage(t, titles = [], { dataFile = newDataFile(), afterAnswer } = {}) {
+  const { base } = await start(t, dataFile);
   for (const title of titles) await postTask(base, { title });
 
   const html = await (await fetch(`${base}/`)).text();
@@ -34,10 +35,17 @@ async function openPage(t, titles = []) {
   for (const [, tag, id] of html.matchAll(/<(\w+)[^>]*\sid="([^"]+)"/g)) elements[id] = createElement(tag);
   const document = { getElementById: (id) => elements[id] ?? null, createElement };
   const [, script] = html.match(/<script>([\s\S]*?)<\/script>/);
-  vm.runInNewContext(script, { document, fetch: (url, options) => fetch(new URL(url, base), options) });
+  const answers = []; // what the server answered to the page
+  async function pageFetch(url, options) {
+    const res = await fetch(new URL(url, base), options);
+    answers.push(`${options?.method ?? 'GET'} ${res.status}`);
+    afterAnswer?.(answers.at(-1));
+    return res;
+  }
+  vm.runInNewContext(script, { document, fetch: pageFetch });
 
   const items = () => elements.list.children.map((c) => [c.tag, c.textContent]);
-  return { base, html, elements, items };
+  return { base, html, elements, items, answers };
 }
 
 // The page script does not expose its pending work, so wait for the visible result.
@@ -73,4 +81,55 @@ test('submitting the form on the page adds a task', async (t) => {
     { id: 1, title: 'Walk dog' },
     { id: 2, title: 'Buy milk' },
   ]);
+});
+
+async function submit(elements, title) {
+  elements.title.value = title;
+  await elements.form.dispatch('submit', { preventDefault: () => {} });
+}
+
+test('a failed add keeps the typed task, and a retry adds it', async (t) => {
+  const dataFile = newDataFile();
+  const { elements, items } = await openPage(t, ['Walk dog'], { dataFile });
+  await eventually(() => assert.deepStrictEqual(items(), [['li', 'Walk dog']]));
+
+  fs.chmodSync(dataFile, 0o444); // the server answers 500
+  await submit(elements, 'Buy milk');
+  assert.strictEqual(elements.title.value, 'Buy milk');
+  assert.deepStrictEqual(items(), [['li', 'Walk dog']]);
+
+  fs.chmodSync(dataFile, 0o644);
+  await submit(elements, elements.title.value);
+  assert.strictEqual(elements.title.value, '');
+  await eventually(() => assert.deepStrictEqual(items(), [['li', 'Walk dog'], ['li', 'Buy milk']]));
+});
+
+test('an add the server rejects with 400 keeps what was typed', async (t) => {
+  const { elements, answers } = await openPage(t);
+  await submit(elements, '   '); // passes "required", blank for the server
+  assert.ok(answers.includes('POST 400'));
+  assert.strictEqual(elements.title.value, '   ');
+});
+
+test('a list that fails to reload after an add keeps the shown tasks', async (t) => {
+  const dataFile = newDataFile();
+  const afterAnswer = (answer) => {
+    if (answer === 'POST 201') fs.writeFileSync(dataFile, 'broken');
+  };
+  const { elements, items, answers } = await openPage(t, ['Walk dog'], { dataFile, afterAnswer });
+  await eventually(() => assert.deepStrictEqual(items(), [['li', 'Walk dog']]));
+
+  await submit(elements, 'Buy milk');
+  await eventually(() => assert.ok(answers.includes('GET 500')));
+  await sleep(50); // an error thrown by the page script fails the test meanwhile
+  assert.deepStrictEqual(items(), [['li', 'Walk dog']]);
+});
+
+test('a list that fails to load when the page opens raises no error', async (t) => {
+  const dataFile = newDataFile();
+  fs.writeFileSync(dataFile, 'broken');
+  const { items, answers } = await openPage(t, [], { dataFile });
+  await eventually(() => assert.ok(answers.includes('GET 500')));
+  await sleep(50); // an error thrown by the page script fails the test meanwhile
+  assert.deepStrictEqual(items(), []);
 });
