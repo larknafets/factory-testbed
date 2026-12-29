@@ -1,6 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { newDataFile, start, postTask } = require('../test-support/server');
 
 async function listTasks(base) {
@@ -102,4 +104,17 @@ test('POST /api/tasks rejects a body that is not an object with a title', async 
     assert.strictEqual(res.status, 400, `body ${JSON.stringify(body)}`);
   }
   assert.deepStrictEqual(await listTasks(base), []);
+});
+
+test('POST /api/tasks keeps a character that is split across two chunks', async (t) => {
+  const { base } = await start(t);
+  const body = Buffer.from(JSON.stringify({ title: 'Käse kaufen' }));
+  const middle = body.indexOf('ä') + 1; // between the two bytes of "ä"
+  const req = http.request(`${base}/api/tasks`, { method: 'POST' });
+  const response = new Promise((resolve, reject) => req.on('response', resolve).on('error', reject));
+  req.write(body.subarray(0, middle));
+  await sleep(50);
+  req.end(body.subarray(middle));
+  (await response).resume();
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Käse kaufen' }]);
 });
