@@ -1,11 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const vm = require('node:vm');
 const { setTimeout: sleep } = require('node:timers/promises');
-const { createServer } = require('../server');
+const { start, postTask } = require('../test-support/server');
 
 // Just enough DOM for the page script. Only ids present in the served markup exist.
 function createElement(tag) {
@@ -29,14 +26,8 @@ function createElement(tag) {
 
 // Serves the page, runs its script against the fake DOM and the real API.
 async function openPage(t, titles = []) {
-  const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
-  const server = createServer(dataFile);
-  await new Promise((r) => server.listen(0, r));
-  t.after(() => server.close());
-  const base = `http://127.0.0.1:${server.address().port}`;
-  for (const title of titles) {
-    await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title }) });
-  }
+  const { base } = await start(t);
+  for (const title of titles) await postTask(base, { title });
 
   const html = await (await fetch(`${base}/`)).text();
   const elements = {};
