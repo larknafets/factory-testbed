@@ -7,9 +7,25 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+// A failure of the data file answers this request with 500 and keeps the server running.
+function guard(res, fn) {
+  try { fn(); } catch (e) {
+    console.error(e);
+    send(res, 500, { error: 'internal error' });
+  }
+}
+
 function createServer(dataFile) {
+  // Only a missing file means "no tasks": a damaged one must not be overwritten by the next add.
   function readTasks() {
-    try { return JSON.parse(fs.readFileSync(dataFile, 'utf8')); } catch { return []; }
+    let text;
+    try { text = fs.readFileSync(dataFile, 'utf8'); } catch (e) {
+      if (e.code === 'ENOENT') return [];
+      throw e;
+    }
+    const tasks = JSON.parse(text);
+    if (!Array.isArray(tasks)) throw new Error('the data file holds no list');
+    return tasks;
   }
 
   function handleHealth(req, res) {
@@ -17,15 +33,17 @@ function createServer(dataFile) {
   }
 
   function handleListTasks(req, res) {
-    send(res, 200, readTasks());
+    guard(res, () => send(res, 200, readTasks()));
   }
 
   function handleAddTask(req, res) {
     let raw = '';
+    req.setEncoding('utf8'); // keeps a character split across two chunks whole
     req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    req.on('end', () => guard(res, () => {
       let title;
-      try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
+      try { title = JSON.parse(raw).title; } catch {}
+      title = typeof title === 'string' ? title.trim() : '';
       if (!title) return send(res, 400, { error: 'title required' });
       const tasks = readTasks();
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
@@ -33,7 +51,7 @@ function createServer(dataFile) {
       fs.mkdirSync(path.dirname(dataFile), { recursive: true });
       fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
       send(res, 201, task);
-    });
+    }));
   }
 
   function handleIndex(req, res) {
