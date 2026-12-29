@@ -76,6 +76,26 @@ test('POST /api/tasks rejects a blank title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+for (const body of [
+  { title: {} },
+  { title: true },
+  { title: 7 },
+  { title: ['Buy milk'] },
+  { title: false },
+  { title: 0 },
+  { title: null },
+  null,
+  ['Buy milk'],
+  'Buy milk',
+]) {
+  test(`POST /api/tasks rejects the body ${JSON.stringify(body)} and stores nothing`, async (t) => {
+    const { base, dataFile } = await start(t);
+    const res = await addTask(base, body);
+    assert.strictEqual(res.status, 400);
+    assert.ok(!fs.existsSync(dataFile));
+  });
+}
+
 test('GET /api/tasks answers an empty list before a task is added', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/api/tasks`);
