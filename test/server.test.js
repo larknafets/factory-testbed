@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -74,7 +75,8 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
 
-for (const [name, content] of [['unparsable', '[{"id":1,'], ['not a list', '{"id":1}']]) {
+for (const [name, content] of [['unparsable', '[{"id":1,'], ['not a list', '{"id":1}'],
+  ['a list holding null', '[null]'], ['a list holding a number', '[{"id":1,"title":"Walk dog"},2]']]) {
   test(`a data file that is ${name} answers 500 and stays untouched`, async (t) => {
     const dataFile = newDataFile();
     fs.writeFileSync(dataFile, content);
@@ -198,4 +200,22 @@ test('adding a task through a dangling symlink creates the file it points to', a
   assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
   assert.strictEqual(fs.readlinkSync(link), pointsTo);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(real, 'utf8')), [{ id: 1, title: 'Buy milk' }]);
+});
+
+test('POST /api/tasks answers 413 to a body over 64 KiB and stores nothing', async (t) => {
+  const { base } = await start(t);
+  const fits = 64 * 1024 - JSON.stringify({ title: '' }).length;
+  const res = await postTask(base, { title: 'a'.repeat(fits + 1) });
+  assert.strictEqual(res.status, 413);
+  assert.deepStrictEqual(await res.json(), { error: 'request too large' });
+  assert.strictEqual((await postTask(base, { title: 'ä'.repeat(40 * 1024) })).status, 413, 'counts bytes');
+  assert.deepStrictEqual(await listTasks(base), []);
+  assert.strictEqual((await postTask(base, { title: 'a'.repeat(fits) })).status, 201);
+});
+
+test('the temporary directories of the tests are removed', () => {
+  const script = "process.stdout.write(require('./test-support/server').newDataFile())";
+  const cwd = path.join(__dirname, '..');
+  const dataFile = execFileSync(process.execPath, ['-e', script], { cwd, encoding: 'utf8' });
+  assert.ok(!fs.existsSync(path.dirname(dataFile)));
 });

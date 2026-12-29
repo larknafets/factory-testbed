@@ -2,6 +2,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const MAX_BODY_BYTES = 64 * 1024;
+
 function send(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -17,7 +19,8 @@ function createServer(dataFile) {
       throw err;
     }
     const tasks = JSON.parse(raw);
-    if (!Array.isArray(tasks)) throw new Error(`${dataFile} does not hold a task list`);
+    const isTask = (t) => t !== null && typeof t === 'object';
+    if (!Array.isArray(tasks) || !tasks.every(isTask)) throw new Error(`${dataFile} does not hold a task list`);
     return tasks;
   }
 
@@ -81,9 +84,15 @@ function createServer(dataFile) {
 
   function handleAddTask(req, res) {
     let raw = '';
+    let size = 0;
     req.setEncoding('utf8'); // holds back a character split across chunks
-    req.on('data', (c) => (raw += c));
+    // A body over the limit is still read to its end, so that the sender gets the answer.
+    req.on('data', (c) => {
+      size += Buffer.byteLength(c);
+      if (size <= MAX_BODY_BYTES) raw += c;
+    });
     req.on('end', () => {
+      if (size > MAX_BODY_BYTES) return send(res, 413, { error: 'request too large' });
       let title;
       try { title = JSON.parse(raw).title; } catch { title = ''; }
       title = typeof title === 'string' ? title.trim() : '';
