@@ -1,6 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
+const { json } = require('node:stream/consumers');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -34,6 +36,26 @@ test('POST /api/tasks answers 201 with the stored task', async (t) => {
   const res = await addTask(base, { title: 'Buy milk' });
   assert.strictEqual(res.status, 201);
   assert.deepStrictEqual(await res.json(), { id: 1, title: 'Buy milk' });
+});
+
+test('POST /api/tasks keeps a character that is split across two chunks', async (t) => {
+  const { base, server } = await start(t);
+  const body = Buffer.from(JSON.stringify({ title: 'Bär füttern' }));
+  const cut = body.indexOf('ä') + 1; // between the two bytes of "ä"
+  // Send the rest only once the server has the first part, so that they cannot arrive as one chunk.
+  const firstChunkArrived = new Promise((resolve) => {
+    server.once('request', (req) => req.once('data', resolve));
+  });
+  const req = http.request(`${base}/api/tasks`, { method: 'POST' });
+  const response = new Promise((resolve, reject) => req.on('response', resolve).on('error', reject));
+  req.write(body.subarray(0, cut));
+  await firstChunkArrived;
+  req.end(body.subarray(cut));
+  const res = await response;
+  assert.strictEqual(res.statusCode, 201);
+  assert.deepStrictEqual(await json(res), { id: 1, title: 'Bär füttern' });
+  const list = await fetch(`${base}/api/tasks`);
+  assert.deepStrictEqual(await list.json(), [{ id: 1, title: 'Bär füttern' }]);
 });
 
 test('POST /api/tasks stores the title without surrounding spaces', async (t) => {
