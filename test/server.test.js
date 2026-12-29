@@ -87,7 +87,15 @@ function openPage(base, html) {
     document: { getElementById: (id) => ({ form, title: input, list })[id], createElement: () => ({}) },
     fetch: (url, options) => fetch(new URL(url, base), options),
   });
-  return { list, input, submit: () => submit({ preventDefault() {} }) };
+  async function submitForm() {
+    const event = {
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+    };
+    await submit(event);
+    return event;
+  }
+  return { list, input, submit: submitForm };
 }
 
 async function waitForTitles(list, titles) {
@@ -97,15 +105,24 @@ async function waitForTitles(list, titles) {
   assert.deepStrictEqual(list.items, titles);
 }
 
-test('the page at / lists the titles and its form adds a task', async (t) => {
+test('the page at / lists the titles', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await postTask(base, 'Walk dog')).status, 201);
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<ul id="list">/);
+  const page = openPage(base, html);
+  await waitForTitles(page.list, ['Walk dog']);
+});
+
+test('the form on the page at / adds a task', async (t) => {
   const { base } = await start(t);
   assert.strictEqual((await postTask(base, 'Walk dog')).status, 201);
   const html = await (await fetch(`${base}/`)).text();
   assert.match(html, /<form id="form">.*<input id="title".*<button>.*<\/form>/);
-  assert.match(html, /<ul id="list">/);
   const page = openPage(base, html);
   await waitForTitles(page.list, ['Walk dog']);
   page.input.value = 'Buy milk';
-  await page.submit();
+  const event = await page.submit();
+  assert.strictEqual(event.defaultPrevented, true, 'submit must not reload the page');
   await waitForTitles(page.list, ['Walk dog', 'Buy milk']);
 });
