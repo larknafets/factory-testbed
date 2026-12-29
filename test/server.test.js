@@ -54,9 +54,15 @@ test('POST /api/tasks rejects a blank title', async (t) => {
   assert.strictEqual(res.status, 400);
 });
 
+test('GET /api/tasks answers an empty list before a task is added', async (t) => {
+  const { base } = await start(t);
+  const res = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(await res.json(), []);
+});
+
 test('GET /api/tasks lists all tasks in the order they were added', async (t) => {
   const { base } = await start(t);
-  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
   for (const title of ['Walk dog', 'Buy milk', 'Call mom']) await addTask(base, { title });
   const res = await fetch(`${base}/api/tasks`);
   assert.strictEqual(res.status, 200);
@@ -94,7 +100,15 @@ async function openPage(base) {
     fetch: (url, options) => fetch(new URL(url, base), options),
   });
   const titles = () => byId.list.children.map((li) => li.textContent);
-  return { html, byId, titles };
+  const inputValue = () => byId.title.value;
+  // Types the title and submits the form; tells whether the script kept the browser from reloading.
+  const submit = async (title) => {
+    let prevented = false;
+    byId.title.value = title;
+    await byId.form.listeners.submit({ preventDefault: () => (prevented = true) });
+    return prevented;
+  };
+  return { html, titles, inputValue, submit };
 }
 
 // The page loads tasks without telling anyone when it is done, so wait for the list.
@@ -116,12 +130,13 @@ test('the page at / shows the task titles as a list', async (t) => {
 
 test('the page at / has a form that adds a task', async (t) => {
   const { base } = await start(t);
+  await addTask(base, { title: 'Walk dog' });
   const page = await openPage(base);
   assert.match(page.html, /<form id="form"><input id="title"[^>]*><button>Add<\/button><\/form>/);
-  page.byId.title.value = 'Buy milk';
-  let prevented = false;
-  await page.byId.form.listeners.submit({ preventDefault: () => (prevented = true) });
+  // Submit only after the initial load, so that only a reload can show the new task.
+  await assertListed(page, ['Walk dog']);
+  const prevented = await page.submit('Buy milk');
   assert.ok(prevented, 'the browser must not reload the page on submit');
-  await assertListed(page, ['Buy milk']);
-  assert.strictEqual(page.byId.title.value, '');
+  await assertListed(page, ['Walk dog', 'Buy milk']);
+  assert.strictEqual(page.inputValue(), '');
 });
