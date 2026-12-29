@@ -184,3 +184,14 @@ test('adding a task keeps a symlinked data file and its permissions', async (t) 
   assert.strictEqual(fs.statSync(real).mode & 0o777, 0o600);
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(real, 'utf8')), [{ id: 1, title: 'Buy milk' }]);
 });
+
+test('adding a task through a dangling symlink creates the file it points to', async (t) => {
+  const real = newDataFile();
+  const link = newDataFile();
+  const pointsTo = path.relative(path.dirname(link), real);
+  fs.symlinkSync(pointsTo, link);
+  const { base } = await start(t, link);
+  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
+  assert.strictEqual(fs.readlinkSync(link), pointsTo);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(real, 'utf8')), [{ id: 1, title: 'Buy milk' }]);
+});

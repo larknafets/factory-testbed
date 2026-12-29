@@ -43,6 +43,10 @@ function createServer(dataFile) {
       mode = fs.statSync(target).mode;
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
+      // realpath gives up on a link to a missing file, so follow it by hand
+      while (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        target = path.resolve(fs.realpathSync(path.dirname(target)), fs.readlinkSync(target));
+      }
     }
     const temp = `${target}.tmp`;
     try {
