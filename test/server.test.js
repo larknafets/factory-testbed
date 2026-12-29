@@ -68,6 +68,16 @@ test('GET /api/tasks answers 200 with all tasks in the order they were added', a
   ]);
 });
 
+test('stored tasks stay available after a restart', async (t) => {
+  const dataFile = newDataFile();
+  const first = await start(t, dataFile);
+  await addTask(first.base, { title: 'Buy milk' });
+  first.server.closeAllConnections();
+  await new Promise((r) => first.server.close(r));
+  const second = await start(t, dataFile);
+  assert.deepStrictEqual(await listTasks(second.base), [{ id: 1, title: 'Buy milk' }]);
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
