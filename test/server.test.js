@@ -11,7 +11,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile, server };
 }
 
 test('GET /health answers ok', async (t) => {
@@ -71,6 +71,23 @@ test('GET /api/tasks lists all tasks in the order they were added', async (t) =>
     { id: 2, title: 'Buy milk' },
     { id: 3, title: 'Call mom' },
   ]);
+});
+
+async function assertDataFileRefused(base) {
+  const list = await fetch(`${base}/api/tasks`);
+  assert.strictEqual(list.status, 500);
+  const add = await addTask(base, { title: 'Call mom' });
+  assert.strictEqual(add.status, 500);
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+}
+
+test('a data file cut off by a crash answers 500 and is left as it was', async (t) => {
+  const { base, dataFile } = await start(t);
+  for (const title of ['Walk dog', 'Buy milk']) await addTask(base, { title });
+  const damaged = fs.readFileSync(dataFile, 'utf8').slice(0, 20);
+  fs.writeFileSync(dataFile, damaged);
+  await assertDataFileRefused(base);
+  assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), damaged);
 });
 
 test('GET / serves the HTML page', async (t) => {
