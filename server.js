@@ -16,7 +16,8 @@ function createServer(dataFile) {
       if (err.code === 'ENOENT') return [];
       throw err;
     }
-    if (!Array.isArray(tasks)) throw new Error('data file holds no task list');
+    const isTask = (t) => t !== null && Number.isInteger(t.id) && typeof t.title === 'string';
+    if (!Array.isArray(tasks) || !tasks.every(isTask)) throw new Error('data file holds no task list');
     return tasks;
   }
 

@@ -121,6 +121,25 @@ for (const [name, content] of [['an empty', ''], ['an object as', '{}'], ['null 
   });
 }
 
+for (const content of [
+  '[null]',
+  '[1]',
+  '[{}]',
+  '[{"id":1}]',
+  '[{"title":"Walk dog"}]',
+  '[{"id":"1","title":"Walk dog"}]',
+  '[{"id":1.5,"title":"Walk dog"}]',
+  '[{"id":1,"title":2}]',
+  '[{"id":1,"title":"Walk dog"},null]',
+]) {
+  test(`a data file holding ${content} answers 500 and is left as it was`, async (t) => {
+    const { base, dataFile } = await start(t);
+    fs.writeFileSync(dataFile, content);
+    await assertDataFileRefused(base);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+  });
+}
+
 test('a data file that cannot be read answers 500 and is left as it was', async (t) => {
   const { base, dataFile } = await start(t);
   // A directory in place of the file fails with EISDIR, also when the tests run as root.
