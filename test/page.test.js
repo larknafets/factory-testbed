@@ -56,6 +56,11 @@ async function eventually(check) {
   return check();
 }
 
+async function failedListLoad(answers) {
+  await eventually(() => assert.ok(answers.includes('GET 500')));
+  await sleep(50); // an error thrown by the page script fails the test meanwhile
+}
+
 test('the page shows the stored titles as a list', async (t) => {
   const { elements, items } = await openPage(t, ['Walk dog', '<b>Buy milk</b>']);
   assert.strictEqual(elements.list.tag, 'ul');
@@ -120,8 +125,7 @@ test('a list that fails to reload after an add keeps the shown tasks', async (t)
   await eventually(() => assert.deepStrictEqual(items(), [['li', 'Walk dog']]));
 
   await submit(elements, 'Buy milk');
-  await eventually(() => assert.ok(answers.includes('GET 500')));
-  await sleep(50); // an error thrown by the page script fails the test meanwhile
+  await failedListLoad(answers);
   assert.deepStrictEqual(items(), [['li', 'Walk dog']]);
 });
 
@@ -129,7 +133,6 @@ test('a list that fails to load when the page opens raises no error', async (t) 
   const dataFile = newDataFile();
   fs.writeFileSync(dataFile, 'broken');
   const { items, answers } = await openPage(t, [], { dataFile });
-  await eventually(() => assert.ok(answers.includes('GET 500')));
-  await sleep(50); // an error thrown by the page script fails the test meanwhile
+  await failedListLoad(answers);
   assert.deepStrictEqual(items(), []);
 });

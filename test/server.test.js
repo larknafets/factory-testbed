@@ -10,6 +10,12 @@ async function listTasks(base) {
   return (await fetch(`${base}/api/tasks`)).json();
 }
 
+// For a store holding "Walk dog", once the cause of a failed add is gone.
+async function assertRetryAdds(base) {
+  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Walk dog' }, { id: 2, title: 'Buy milk' }]);
+}
+
 test('GET /health answers ok', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/health`);
@@ -132,8 +138,7 @@ test('a read-only data file answers 500, stays untouched and takes tasks once wr
   assert.strictEqual((await fetch(`${base}/health`)).status, 200);
 
   fs.chmodSync(dataFile, 0o644);
-  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
-  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Walk dog' }, { id: 2, title: 'Buy milk' }]);
+  await assertRetryAdds(base);
 });
 
 test('a data folder that cannot be created answers 500 until the cause is gone', async (t) => {
@@ -168,8 +173,7 @@ test('a write that fails on a full disk keeps the stored tasks', async (t) => {
   assert.deepStrictEqual(fs.readdirSync(path.dirname(dataFile)), ['tasks.json'], 'no leftover file');
 
   fullDisk.mock.restore();
-  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
-  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Walk dog' }, { id: 2, title: 'Buy milk' }]);
+  await assertRetryAdds(base);
 });
 
 test('adding a task keeps a symlinked data file and its permissions', async (t) => {
