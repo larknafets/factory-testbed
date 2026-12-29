@@ -170,7 +170,8 @@ async function openPage(base) {
   });
   const byId = {};
   for (const [, id] of html.matchAll(/\sid="([^"]+)"/g)) byId[id] = element();
-  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+  // The script ends in load(), so its completion value is the promise of the first load.
+  const loaded = vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
     document: { getElementById: (id) => byId[id] ?? null, createElement: element },
     fetch: (url, options) => fetch(new URL(url, base), options),
   });
@@ -183,7 +184,7 @@ async function openPage(base) {
     await byId.form.listeners.submit({ preventDefault: () => (prevented = true) });
     return prevented;
   };
-  return { html, titles, inputValue, submit };
+  return { html, loaded, titles, inputValue, submit };
 }
 
 // The page loads tasks without telling anyone when it is done, so wait for the list.
@@ -214,4 +215,23 @@ test('the page at / has a form that adds a task', async (t) => {
   assert.ok(prevented, 'the browser must not reload the page on submit');
   await assertListed(page, ['Walk dog', 'Buy milk']);
   assert.strictEqual(page.inputValue(), '');
+});
+
+test('the page keeps the typed title when the task is not added', async (t) => {
+  const { base, dataFile } = await start(t);
+  await addTask(base, { title: 'Walk dog' });
+  const page = await openPage(base);
+  await assertListed(page, ['Walk dog']);
+  fs.writeFileSync(dataFile, '');
+  await page.submit('Buy milk');
+  assert.strictEqual(page.inputValue(), 'Buy milk');
+});
+
+test('the page does not fail when the list cannot be loaded', async (t) => {
+  const { base, dataFile } = await start(t);
+  fs.writeFileSync(dataFile, '');
+  const page = await openPage(base);
+  assert.strictEqual(typeof page.loaded?.then, 'function');
+  await page.loaded;
+  assert.deepStrictEqual(page.titles(), []);
 });
