@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -11,7 +12,7 @@ async function start(t) {
   const server = createServer(dataFile);
   await new Promise((r) => server.listen(0, r));
   t.after(() => server.close());
-  return { base: `http://127.0.0.1:${server.address().port}` };
+  return { base: `http://127.0.0.1:${server.address().port}`, dataFile };
 }
 
 function postTask(base, title) {
@@ -125,4 +126,58 @@ test('the form on the page at / adds a task', async (t) => {
   const event = await page.submit();
   assert.strictEqual(event.defaultPrevented, true, 'submit must not reload the page');
   await waitForTitles(page.list, ['Walk dog', 'Buy milk']);
+});
+
+for (const [name, content] of [['unreadable', '[{"id":1,'], ['not a list', '{}']]) {
+  test(`a data file that is ${name} answers 500 and is not overwritten`, async (t) => {
+    const { base, dataFile } = await start(t);
+    fs.writeFileSync(dataFile, content);
+    assert.strictEqual((await fetch(`${base}/api/tasks`)).status, 500);
+    assert.strictEqual((await postTask(base, 'Buy milk')).status, 500);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+    assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+  });
+}
+
+test('POST /api/tasks answers 413 to a body over the size limit', async (t) => {
+  const { base } = await start(t);
+  assert.strictEqual((await postTask(base, 'x'.repeat(20000))).status, 413);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/tasks`)).json(), []);
+});
+
+test('POST /api/tasks keeps characters split across chunks', async (t) => {
+  const { base } = await start(t);
+  const bytes = Buffer.from(JSON.stringify({ title: 'Käse' }));
+  const cut = bytes.indexOf(0xc3) + 1;
+  const title = await new Promise((resolve, reject) => {
+    const req = http.request(`${base}/api/tasks`, { method: 'POST' }, (res) => {
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => resolve(JSON.parse(data).title));
+    });
+    req.on('error', reject);
+    req.write(bytes.subarray(0, cut));
+    setTimeout(() => req.end(bytes.subarray(cut)), 50);
+  });
+  assert.strictEqual(title, 'Käse');
+});
+
+for (const title of [123, true, { a: 1 }, ['a']]) {
+  test(`POST /api/tasks rejects the title ${JSON.stringify(title)}`, async (t) => {
+    const { base } = await start(t);
+    assert.strictEqual((await postTask(base, title)).status, 400);
+  });
+}
+
+test('the form keeps the text when the task is rejected', async (t) => {
+  const { base } = await start(t);
+  const page = openPage(base, await (await fetch(`${base}/`)).text());
+  page.input.value = '   ';
+  await page.submit();
+  assert.strictEqual(page.input.value, '   ');
+});
+
+test('the page wraps long titles', async (t) => {
+  const { base } = await start(t);
+  assert.match(await (await fetch(`${base}/`)).text(), /li \{ overflow-wrap: anywhere; \}/);
 });
