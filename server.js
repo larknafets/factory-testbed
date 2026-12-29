@@ -21,14 +21,18 @@ function createServer(dataFile) {
     return tasks;
   }
 
+  // Answers 500 and returns nothing when the data file cannot be used.
+  function readTasksOr500(res) {
+    try { return readTasks(); } catch { send(res, 500, { error: 'data file unreadable' }); }
+  }
+
   function handleHealth(req, res) {
     send(res, 200, { status: 'ok' });
   }
 
   function handleListTasks(req, res) {
-    let tasks;
-    try { tasks = readTasks(); } catch { return send(res, 500, { error: 'data file unreadable' }); }
-    send(res, 200, tasks);
+    const tasks = readTasksOr500(res);
+    if (tasks) send(res, 200, tasks);
   }
 
   function handleAddTask(req, res) {
@@ -39,8 +43,8 @@ function createServer(dataFile) {
       let title;
       try { title = String(JSON.parse(raw).title || '').trim(); } catch { title = ''; }
       if (!title) return send(res, 400, { error: 'title required' });
-      let tasks;
-      try { tasks = readTasks(); } catch { return send(res, 500, { error: 'data file unreadable' }); }
+      const tasks = readTasksOr500(res);
+      if (!tasks) return;
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
       tasks.push(task);
       fs.mkdirSync(path.dirname(dataFile), { recursive: true });
