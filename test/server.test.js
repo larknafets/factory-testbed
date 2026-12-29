@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { createServer } = require('../server');
 
 async function start(t) {
@@ -66,4 +67,41 @@ test('GET /api/tasks lists all tasks in the order they were added', async (t) =>
     { id: 2, title: 'Buy milk' },
     { id: 3, title: 'Call mum' },
   ]);
+});
+
+// Runs the page's own script against the server, with only the DOM it touches.
+function openPage(base, html) {
+  let submit;
+  const list = {
+    items: [],
+    set innerHTML(value) { this.items = []; },
+    append(li) { this.items.push(li.textContent); },
+  };
+  const input = { value: '' };
+  const form = { addEventListener: (type, handler) => { if (type === 'submit') submit = handler; } };
+  vm.runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], {
+    document: { getElementById: (id) => ({ form, title: input, list })[id], createElement: () => ({}) },
+    fetch: (url, options) => fetch(new URL(url, base), options),
+  });
+  return { list, input, submit: () => submit({ preventDefault() {} }) };
+}
+
+async function shows(list, titles) {
+  for (let i = 0; i < 100 && list.items.join() !== titles.join(); i++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.deepStrictEqual(list.items, titles);
+}
+
+test('the page at / lists the titles and its form adds a task', async (t) => {
+  const { base } = await start(t);
+  await fetch(`${base}/api/tasks`, { method: 'POST', body: JSON.stringify({ title: 'Walk dog' }) });
+  const html = await (await fetch(`${base}/`)).text();
+  assert.match(html, /<form id="form">.*<input id="title".*<button>.*<\/form>/);
+  assert.match(html, /<ul id="list">/);
+  const page = openPage(base, html);
+  await shows(page.list, ['Walk dog']);
+  page.input.value = 'Buy milk';
+  await page.submit();
+  await shows(page.list, ['Walk dog', 'Buy milk']);
 });
