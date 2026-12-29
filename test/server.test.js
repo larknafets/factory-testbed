@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { createServer } = require('../server');
 
 async function start(t) {
@@ -72,4 +73,55 @@ test('GET / serves the HTML page', async (t) => {
   assert.strictEqual(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
+});
+
+// Runs the page script against the real server, with just enough DOM for it.
+async function openPage(base) {
+  const html = await (await fetch(`${base}/`)).text();
+  const element = () => ({
+    value: '',
+    textContent: '',
+    children: [],
+    listeners: {},
+    append(...nodes) { this.children.push(...nodes); },
+    set innerHTML(value) { if (value === '') this.children = []; },
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+  });
+  const byId = {};
+  for (const [, id] of html.matchAll(/\sid="([^"]+)"/g)) byId[id] = element();
+  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+    document: { getElementById: (id) => byId[id] ?? null, createElement: element },
+    fetch: (url, options) => fetch(new URL(url, base), options),
+  });
+  const titles = () => byId.list.children.map((li) => li.textContent);
+  return { html, byId, titles };
+}
+
+// The page loads tasks without telling anyone when it is done, so wait for the list.
+async function assertListed(page, expected) {
+  const deadline = Date.now() + 2000;
+  while (page.titles().length < expected.length && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.deepStrictEqual(page.titles(), expected);
+}
+
+test('the page at / shows the task titles as a list', async (t) => {
+  const { base } = await start(t);
+  for (const title of ['Walk dog', 'Buy milk']) await addTask(base, { title });
+  const page = await openPage(base);
+  assert.match(page.html, /<ul id="list">/);
+  await assertListed(page, ['Walk dog', 'Buy milk']);
+});
+
+test('the page at / has a form that adds a task', async (t) => {
+  const { base } = await start(t);
+  const page = await openPage(base);
+  assert.match(page.html, /<form id="form"><input id="title"[^>]*><button>Add<\/button><\/form>/);
+  page.byId.title.value = 'Buy milk';
+  let prevented = false;
+  await page.byId.form.listeners.submit({ preventDefault: () => (prevented = true) });
+  assert.ok(prevented, 'the browser must not reload the page on submit');
+  await assertListed(page, ['Buy milk']);
+  assert.strictEqual(page.byId.title.value, '');
 });
