@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { newDataFile, start, postTask } = require('../test-support/server');
 
@@ -117,4 +118,69 @@ test('POST /api/tasks keeps a character that is split across two chunks', async 
   req.end(body.subarray(middle));
   (await response).resume();
   assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Käse kaufen' }]);
+});
+
+test('a read-only data file answers 500, stays untouched and takes tasks once writable', async (t) => {
+  const dataFile = newDataFile();
+  const content = '[{"id":1,"title":"Walk dog"}]';
+  fs.writeFileSync(dataFile, content, { mode: 0o444 });
+  const { base } = await start(t, dataFile);
+  const res = await postTask(base, { title: 'Buy milk' });
+  assert.strictEqual(res.status, 500);
+  assert.deepStrictEqual(await res.json(), { error: 'cannot save task' });
+  assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+
+  fs.chmodSync(dataFile, 0o644);
+  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Walk dog' }, { id: 2, title: 'Buy milk' }]);
+});
+
+test('a data folder that cannot be created answers 500 until the cause is gone', async (t) => {
+  const parent = path.dirname(newDataFile());
+  fs.chmodSync(parent, 0o555);
+  t.after(() => fs.chmodSync(parent, 0o755));
+  const { base } = await start(t, path.join(parent, 'data', 'tasks.json'));
+  const res = await postTask(base, { title: 'Buy milk' });
+  assert.strictEqual(res.status, 500);
+  assert.deepStrictEqual(await res.json(), { error: 'cannot save task' });
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+
+  fs.chmodSync(parent, 0o755);
+  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Buy milk' }]);
+});
+
+test('a write that fails on a full disk keeps the stored tasks', async (t) => {
+  const dataFile = newDataFile();
+  const content = '[{"id":1,"title":"Walk dog"}]';
+  fs.writeFileSync(dataFile, content);
+  const { base } = await start(t, dataFile);
+  // like the real call on a full disk: the file is emptied, part of the data lands, then it throws
+  const { writeFileSync } = fs;
+  const fullDisk = t.mock.method(fs, 'writeFileSync', (file, data) => {
+    writeFileSync(file, data.slice(0, 5));
+    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  });
+  const res = await postTask(base, { title: 'Buy milk' });
+  assert.strictEqual(res.status, 500);
+  assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(dataFile)), ['tasks.json'], 'no leftover file');
+
+  fullDisk.mock.restore();
+  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
+  assert.deepStrictEqual(await listTasks(base), [{ id: 1, title: 'Walk dog' }, { id: 2, title: 'Buy milk' }]);
+});
+
+test('adding a task keeps a symlinked data file and its permissions', async (t) => {
+  const real = newDataFile();
+  fs.writeFileSync(real, '[]');
+  fs.chmodSync(real, 0o600);
+  const link = newDataFile();
+  fs.symlinkSync(real, link);
+  const { base } = await start(t, link);
+  assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 201);
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.strictEqual(fs.statSync(real).mode & 0o777, 0o600);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(real, 'utf8')), [{ id: 1, title: 'Buy milk' }]);
 });

@@ -31,6 +31,29 @@ function createServer(dataFile) {
     }
   }
 
+  // Writes a temporary file and renames it over the data file, so that a write
+  // which fails halfway (full disk) leaves the stored tasks as they were.
+  function writeTasks(tasks) {
+    fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+    let target = dataFile;
+    let mode;
+    try {
+      target = fs.realpathSync(dataFile); // rename would replace a symlink itself
+      fs.accessSync(target, fs.constants.W_OK); // rename would replace a read-only file
+      mode = fs.statSync(target).mode;
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    const temp = `${target}.tmp`;
+    try {
+      fs.writeFileSync(temp, JSON.stringify(tasks, null, 2));
+      if (mode !== undefined) fs.chmodSync(temp, mode);
+      fs.renameSync(temp, target);
+    } finally {
+      fs.rmSync(temp, { force: true }); // nothing left to remove after the rename
+    }
+  }
+
   function handleHealth(req, res) {
     send(res, 200, { status: 'ok' });
   }
@@ -53,8 +76,12 @@ function createServer(dataFile) {
       if (!tasks) return;
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
       tasks.push(task);
-      fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-      fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+      try {
+        writeTasks(tasks);
+      } catch (err) {
+        console.error(err);
+        return send(res, 500, { error: 'cannot save task' });
+      }
       send(res, 201, task);
     });
   }
