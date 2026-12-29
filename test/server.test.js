@@ -85,3 +85,21 @@ test('a data file that cannot be read answers 500', async (t) => {
   assert.strictEqual((await postTask(base, { title: 'Buy milk' })).status, 500);
   assert.strictEqual((await fetch(`${base}/health`)).status, 200);
 });
+
+test('POST /api/tasks rejects a title that is not a string', async (t) => {
+  const { base } = await start(t);
+  for (const title of [{}, ['Buy milk'], 42, true, null]) {
+    const res = await postTask(base, { title });
+    assert.strictEqual(res.status, 400, `title ${JSON.stringify(title)}`);
+  }
+  assert.deepStrictEqual(await listTasks(base), []);
+});
+
+test('POST /api/tasks rejects a body that is not an object with a title', async (t) => {
+  const { base } = await start(t);
+  for (const body of [null, ['Buy milk'], 42, 'Buy milk']) {
+    const res = await postTask(base, body);
+    assert.strictEqual(res.status, 400, `body ${JSON.stringify(body)}`);
+  }
+  assert.deepStrictEqual(await listTasks(base), []);
+});
