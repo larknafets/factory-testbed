@@ -59,8 +59,14 @@ function createServer(dataFile) {
   }
 
   function handleIndex(req, res) {
+    let page;
+    try {
+      page = fs.readFileSync(path.join(__dirname, 'index.html'));
+    } catch {
+      return send(res, 500, { error: 'page unreadable' });
+    }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
+    res.end(page);
   }
 
   return http.createServer((req, res) => {

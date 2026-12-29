@@ -196,6 +196,18 @@ test('GET / serves the HTML page', async (t) => {
   assert.match(await res.text(), /<h1>Tasks<\/h1>/);
 });
 
+test('a page file that cannot be read answers 500 and the server keeps running', async (t) => {
+  // A copy of the server with no index.html next to it, as during a half-finished deploy.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-'));
+  fs.copyFileSync(require.resolve('../server'), path.join(dir, 'server.js'));
+  const server = require(path.join(dir, 'server.js')).createServer(path.join(dir, 'tasks.json'));
+  await new Promise((r) => server.listen(0, r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  assert.strictEqual((await fetch(`${base}/`)).status, 500);
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+});
+
 // Runs the page script against the real server, with just enough DOM for it.
 async function openPage(base) {
   const html = await (await fetch(`${base}/`)).text();
