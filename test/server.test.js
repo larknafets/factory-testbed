@@ -148,6 +148,26 @@ test('a data file that cannot be read answers 500 and is left as it was', async 
   assert.ok(fs.statSync(dataFile).isDirectory());
 });
 
+test('a data file that cannot be written answers 500 and the server keeps running', async (t) => {
+  const { base, dataFile } = await start(t);
+  // A link into a missing directory reads as "no file yet" but cannot be written, also as root.
+  fs.symlinkSync(path.join(path.dirname(dataFile), 'missing', 'tasks.json'), dataFile);
+  const add = await addTask(base, { title: 'Call mom' });
+  assert.strictEqual(add.status, 500);
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+});
+
+test('a data directory that cannot be created answers 500 and the server keeps running', async (t) => {
+  const { base, dataFile } = await start(t);
+  // The data directory is a link to nowhere: no file to read, and mkdir fails, also as root.
+  const dataDir = path.dirname(dataFile);
+  fs.rmdirSync(dataDir);
+  fs.symlinkSync(path.join(`${dataDir}-missing`, 'data'), dataDir);
+  const add = await addTask(base, { title: 'Call mom' });
+  assert.strictEqual(add.status, 500);
+  assert.strictEqual((await fetch(`${base}/health`)).status, 200);
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);

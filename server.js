@@ -47,8 +47,12 @@ function createServer(dataFile) {
       if (!tasks) return;
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
       tasks.push(task);
-      fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-      fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+      try {
+        fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+        fs.writeFileSync(dataFile, JSON.stringify(tasks, null, 2));
+      } catch {
+        return send(res, 500, { error: 'data file unwritable' });
+      }
       send(res, 201, task);
     });
   }
