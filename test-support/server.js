@@ -4,8 +4,15 @@ const os = require('node:os');
 const path = require('node:path');
 const { createServer } = require('../server');
 
+// Each test file runs in its own process, which removes its directories when it ends.
+const tempDirs = [];
+process.on('exit', () => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
 function newDataFile() {
-  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')), 'tasks.json');
+  tempDirs.push(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-')));
+  return path.join(tempDirs.at(-1), 'tasks.json');
 }
 
 async function start(t, dataFile = newDataFile()) {
