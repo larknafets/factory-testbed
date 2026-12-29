@@ -58,6 +58,18 @@ function createServer(dataFile) {
     }
   }
 
+  // Answers 500 and returns false if the tasks cannot be saved.
+  function writeTasksOrFail(res, tasks) {
+    try {
+      writeTasks(tasks);
+      return true;
+    } catch (err) {
+      console.error(err);
+      send(res, 500, { error: 'cannot save task' });
+      return false;
+    }
+  }
+
   function handleHealth(req, res) {
     send(res, 200, { status: 'ok' });
   }
@@ -80,13 +92,7 @@ function createServer(dataFile) {
       if (!tasks) return;
       const task = { id: tasks.reduce((m, t) => Math.max(m, t.id), 0) + 1, title };
       tasks.push(task);
-      try {
-        writeTasks(tasks);
-      } catch (err) {
-        console.error(err);
-        return send(res, 500, { error: 'cannot save task' });
-      }
-      send(res, 201, task);
+      if (writeTasksOrFail(res, tasks)) send(res, 201, task);
     });
   }
 
