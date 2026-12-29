@@ -9,12 +9,15 @@ function send(res, status, body) {
 
 function createServer(dataFile) {
   function readTasks() {
+    let tasks;
     try {
-      return JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+      tasks = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
     } catch (err) {
       if (err.code === 'ENOENT') return [];
       throw err;
     }
+    if (!Array.isArray(tasks)) throw new Error('data file holds no task list');
+    return tasks;
   }
 
   function handleHealth(req, res) {

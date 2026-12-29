@@ -90,6 +90,23 @@ test('a data file cut off by a crash answers 500 and is left as it was', async (
   assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), damaged);
 });
 
+for (const [name, content] of [['an empty', ''], ['an object as', '{}'], ['null as', 'null']]) {
+  test(`${name} data file answers 500 and is left as it was`, async (t) => {
+    const { base, dataFile } = await start(t);
+    fs.writeFileSync(dataFile, content);
+    await assertDataFileRefused(base);
+    assert.strictEqual(fs.readFileSync(dataFile, 'utf8'), content);
+  });
+}
+
+test('a data file that cannot be read answers 500 and is left as it was', async (t) => {
+  const { base, dataFile } = await start(t);
+  // A directory in place of the file fails with EISDIR, also when the tests run as root.
+  fs.mkdirSync(dataFile);
+  await assertDataFileRefused(base);
+  assert.ok(fs.statSync(dataFile).isDirectory());
+});
+
 test('GET / serves the HTML page', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
